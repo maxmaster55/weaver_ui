@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "document_id": "desktop-ops",
+  "revision": 1,
+  "root": {
+    "id": "page",
+    "type": "watch_page",
+    "props": {},
+    "children": [
+      { "id": "heading", "type": "watch_header", "props": { "title": "SYSTEM OVERVIEW", "status_label": "ALL SYSTEMS NOMINAL" } },
+      { "id": "uptime", "type": "watch_value", "props": { "label": "UPTIME", "value": 14 } },
+      { "id": "requests", "type": "watch_value", "props": { "label": "REQUESTS / MIN", "value": 8429 } },
+      { "id": "latency", "type": "watch_value", "props": { "label": "P95 LATENCY", "value": 128 } },
+      { "id": "panel", "type": "watch_panel", "props": { "title": "Traffic", "subtitle": "Requests · last 24 hours" }, "children": [
+        { "id": "traffic-title", "type": "watch_text", "props": { "content": "Traffic is steady with a midday peak" } }
+      ] },
+      { "id": "service-api", "type": "watch_row", "props": { "title": "API gateway", "subtitle": "Healthy · 3 instances", "status": "Healthy" } },
+      { "id": "service-db", "type": "watch_row", "props": { "title": "Primary database", "subtitle": "Healthy · replication current", "status": "Healthy" } }
+    ]
+  }
+}
