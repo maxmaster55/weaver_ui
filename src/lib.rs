@@ -17,8 +17,8 @@
 //! * patches validate a clone before commit, so failed updates are atomic.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::Arc;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
 // Geometry helpers for circular-display adapters.
@@ -1837,7 +1837,6 @@ impl DataQuality {
             DataQuality::Denied => "DENIED",
         }
     }
-
 }
 
 /// One resolved reading.
@@ -2127,12 +2126,8 @@ impl<C> ReactiveState<C> {
     pub fn sample_document(&mut self, document: &WuiDocument, context: &C, now_ms: u32) {
         self.subscriptions.clear();
         collect_subscriptions(&document.root, &mut self.subscriptions);
-        self.history.sample(
-            &self.subscriptions,
-            &self.registry,
-            context,
-            now_ms,
-        );
+        self.history
+            .sample(&self.subscriptions, &self.registry, context, now_ms);
     }
 }
 
@@ -2181,7 +2176,11 @@ pub fn format_number(v: f64) -> String {
 }
 
 /// Resolve a registered source. Unknown sources and invalid values are offline.
-pub fn resolve_signal<C>(source_id: &str, context: &C, registry: &SignalRegistry<C>) -> SignalValue {
+pub fn resolve_signal<C>(
+    source_id: &str,
+    context: &C,
+    registry: &SignalRegistry<C>,
+) -> SignalValue {
     registry.resolve(source_id, context)
 }
 
@@ -2206,16 +2205,31 @@ mod tests {
     #[test]
     fn patches_are_revisioned_and_atomic() {
         let mut document = parse_document(DOC).unwrap();
-        let patch = parse_patch(r#"{"document_id":"example","base_revision":1,
+        let patch = parse_patch(
+            r#"{"document_id":"example","base_revision":1,
           "transaction_id":"edit-title","operations":[{"op":"set_property",
-          "node_id":"title","path":"/props/title","value":"Updated"}]}"#).unwrap();
+          "node_id":"title","path":"/props/title","value":"Updated"}]}"#,
+        )
+        .unwrap();
         document.apply_patch(&patch).unwrap();
         assert_eq!(document.revision, 2);
-        assert_eq!(document.node("title").unwrap().props.get("title").unwrap().as_str(), Some("Updated"));
+        assert_eq!(
+            document
+                .node("title")
+                .unwrap()
+                .props
+                .get("title")
+                .unwrap()
+                .as_str(),
+            Some("Updated")
+        );
 
         let before = document.clone();
-        let stale = parse_patch(r#"{"document_id":"example","base_revision":1,
-          "transaction_id":"stale","operations":[]}"#).unwrap();
+        let stale = parse_patch(
+            r#"{"document_id":"example","base_revision":1,
+          "transaction_id":"stale","operations":[]}"#,
+        )
+        .unwrap();
         assert!(document.apply_patch(&stale).is_err());
         assert_eq!(document, before);
     }
@@ -2224,9 +2238,14 @@ mod tests {
     fn typed_sources_and_sample_history_are_bounded() {
         let mut registry = SignalRegistry::<()>::new();
         registry.register("sample", SignalType::Number, |_| SignalValue::live(12.5));
-        registry.register("invalid", SignalType::Number, |_| SignalValue::boolean(true, DataQuality::Live));
+        registry.register("invalid", SignalType::Number, |_| {
+            SignalValue::boolean(true, DataQuality::Live)
+        });
         assert_eq!(resolve_signal("sample", &(), &registry).number, Some(12.5));
-        assert_eq!(resolve_signal("invalid", &(), &registry).quality, DataQuality::Offline);
+        assert_eq!(
+            resolve_signal("invalid", &(), &registry).quality,
+            DataQuality::Offline
+        );
 
         let mut history = SignalHistory::default();
         let subscriptions = BTreeSet::from(["sample".to_string()]);
@@ -2236,4 +2255,3 @@ mod tests {
         assert_eq!(history.series("sample"), vec![12.5, 12.5]);
     }
 }
-
