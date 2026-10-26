@@ -1,0 +1,12 @@
+[package]
+name = "weaver-ui"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Bounded declarative UI documents, patches, and reactive signal state for Weaver"
+
+[lib]
+name = "weaver_ui"
+path = "src/lib.rs"
+
+[dependencies]

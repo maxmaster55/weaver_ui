@@ -1,0 +1,23 @@
+{
+  "version": "1.0",
+  "document_id": "status-card",
+  "revision": 1,
+  "root": {
+    "id": "page",
+    "type": "watch_page",
+    "props": {},
+    "children": [
+      {
+        "id": "heading",
+        "type": "watch_header",
+        "props": { "title": "DEVICE STATUS", "status_label": "LIVE" }
+      },
+      {
+        "id": "load",
+        "type": "watch_value",
+        "props": { "label": "LOAD" },
+        "bind": { "value": "host.load" }
+      }
+    ]
+  }
+}
