@@ -1,1 +1,5 @@
-/target/
+target/
+result
+result-*
+.DS_Store
+*.swp

@@ -1,8 +1,8 @@
 [package]
-name = "weaver-ui-preview"
+name = "weaver-genui-preview"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-weaver-ui = { path = "../.." }
-weave-core = { path = "../../../weave_engine/crates/weave-core" }
+weaver-genui = { path = "../.." }
+weaver-motion = { path = "../../../weaver-motion/crates/weaver-motion" }

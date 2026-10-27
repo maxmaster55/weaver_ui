@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf, process::Command};
-use weave_core::{Animated, SpringConfig};
-use weaver_ui::{parse_document, parse_patch, Json, WuiDocument, WuiNode};
+use weaver_genui::{parse_document, parse_patch, Json, WuiDocument, WuiNode};
+use weaver_motion::{Animated, SpringConfig};
 
 const SOURCE: &str = include_str!("../../../examples/desktop-dashboard.wui.json");
 const PATCH: &str = include_str!("../../../examples/desktop-dashboard.patch.json");
@@ -293,7 +293,7 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
-        .expect("preview crate is inside weaver_ui")
+        .expect("preview crate is inside weaver_genui")
 }
 fn frame_path(dir: &PathBuf, n: usize) -> PathBuf {
     dir.join(format!("frame-{n:03}.svg"))

@@ -1,6 +1,6 @@
 # Weaver UI core
 
-`weaver-ui` is a small, backend-independent Rust library for bounded GenUI
+`weaver-genui` is a small, backend-independent Rust library for bounded GenUI
 documents. It parses and validates WUI v1 trees, applies revisioned patches
 atomically, checks registered component types, and maintains typed reactive
 sources with bounded chart history. It has no third-party dependencies and
@@ -22,19 +22,19 @@ does not render pixels or execute action descriptions.
 <p align="center">
   <img src="assets/desktop-construction.gif" width="640" alt="Desktop operations dashboard assembling from parsed WUI nodes with spring motion sampled from Weave">
 </p>
-<p align="center"><em>Construction: the preview adapter parses the WUI document below, then reveals each semantic node using sampled <code>weave_core::Animated</code> spring values.</em></p>
+<p align="center"><em>Construction: the preview adapter parses the WUI document below, then reveals each semantic node using sampled <code>weaver_motion::Animated</code> spring values.</em></p>
 
 <p align="center">
   <img src="assets/desktop-patch.gif" width="640" alt="Desktop operations dashboard responding to an applied WUI patch with spring motion sampled from Weave">
 </p>
 <p align="center"><em>Patch: the adapter parses and atomically applies the revision-1 patch before rendering the changed title, metrics, service detail, and their Weaver-driven transition.</em></p>
 
-These are reproducible desktop previews, not captures from a shipped desktop runtime. The renderer is a small SVG preview adapter over real `weaver-ui` parsing, validation, and patch application; its dashboard chrome and traffic chart are illustrative renderer elements. Motion is driven by `weave_core::Animated` samples from the adjacent Weave Engine checkout. The library itself remains renderer-independent.
+These are reproducible desktop previews, not captures from a shipped desktop runtime. The renderer is a small SVG preview adapter over real `weaver-genui` parsing, validation, and patch application; its dashboard chrome and traffic chart are illustrative renderer elements. Motion is driven by `weaver_motion::Animated` samples from the adjacent `weaver-motion` checkout. The library itself remains renderer-independent.
 
 ## Parse, validate, and patch
 
 ```rust
-use weaver_ui::{document_json, parse_document, parse_patch};
+use weaver_genui::{document_json, parse_document, parse_patch};
 
 let source = include_str!("examples/status.wui.json");
 let mut document = parse_document(source)?;
@@ -53,7 +53,7 @@ let patch = parse_patch(r#"{
 }"#)?;
 document.apply_patch(&patch)?;
 let saved_snapshot = document_json(&document);
-# Ok::<(), weaver_ui::WuiError>(())
+# Ok::<(), weaver_genui::WuiError>(())
 ```
 
 A patch is applied to a clone and committed only after the resulting document
@@ -66,7 +66,7 @@ Source readers are supplied by the embedding application. This keeps device,
 network, and application state out of the UI schema:
 
 ```rust
-use weaver_ui::{DataQuality, ReactiveState, SignalType, SignalValue};
+use weaver_genui::{DataQuality, ReactiveState, SignalType, SignalValue};
 
 #[derive(Default)]
 struct HostState { load_percent: f64 }
@@ -88,7 +88,7 @@ how each quality is presented.
 
 ## Regenerate the desktop previews
 
-The GIF generator uses this crate's parser and patch API plus `weave_core` from the sibling `weave_engine` checkout. From this repository root, with Rust and ImageMagick (`convert`) available:
+The GIF generator uses this crate's parser and patch API plus `weaver_motion` from the sibling `weaver-motion` checkout. From this repository root, with Rust and ImageMagick (`convert`) available:
 
 ```sh
 cargo run --manifest-path tools/preview/Cargo.toml
