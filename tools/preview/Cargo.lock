@@ -3,6 +3,11 @@
 version = 4
 
 [[package]]
+name = "weave-core"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weave-motion#d1e79e50fa7af3a796a7cc5e85b856b5522ba906"
+
+[[package]]
 name = "weaver-genui"
 version = "0.1.0"
 
@@ -10,10 +15,6 @@ version = "0.1.0"
 name = "weaver-genui-preview"
 version = "0.1.0"
 dependencies = [
+ "weave-core",
  "weaver-genui",
- "weaver-motion",
 ]
-
-[[package]]
-name = "weaver-motion"
-version = "0.1.0"

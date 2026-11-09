@@ -5,4 +5,4 @@ edition = "2021"
 
 [dependencies]
 weaver-genui = { path = "../.." }
-weaver-motion = { path = "../../../weaver-motion/crates/weaver-motion" }
+weaver-motion = { git = "https://github.com/maxmaster55/weave-motion", package = "weave-core" }

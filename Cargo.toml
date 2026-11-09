@@ -1,6 +1,6 @@
 [package]
 name = "weaver-genui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "Bounded declarative UI documents, patches, and reactive signal state for Weaver"
