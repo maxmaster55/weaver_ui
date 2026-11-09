@@ -32,6 +32,10 @@ name = "dashboard"
 required-features = ["svg", "motion"]
 
 [[example]]
+name = "focus"
+required-features = ["svg", "motion"]
+
+[[example]]
 name = "tasks"
 required-features = ["svg", "motion"]
 

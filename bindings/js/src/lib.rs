@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 use weaver_genui::layout::DocumentLayout;
 use weaver_genui::render::{self, SvgRenderer};
-use weaver_genui::{Activation, Catalog, Json, Patch, SignalType, SignalValue};
+use weaver_genui::{Activation, Catalog, Focus, Json, Key, Patch, SignalType, SignalValue};
 
 type Values = BTreeMap<String, Json>;
 
@@ -116,6 +116,58 @@ impl Document {
             .press_at(&layout, x, y)
             .map(activation_json)
             .map_err(js_err)
+    }
+
+    /// Handle a DOM key (`KeyboardEvent.key`) with `focused` holding the
+    /// keyboard. Returns `{ focus, handled, activation }` as JSON text.
+    /// Tab past the last control (or Shift-Tab before the first) leaves the
+    /// document: focus becomes `null` and `handled` is false, so the page's
+    /// own tab order carries on.
+    pub fn key(
+        &mut self,
+        focused: Option<String>,
+        key: &str,
+        shift: bool,
+    ) -> Result<String, JsError> {
+        let reply = |focus: Option<&str>, handled: bool, activation: Activation| {
+            let focus = focus.map_or(Json::Null, Json::from);
+            let activation = parse(&activation_json(activation)).unwrap_or(Json::Null);
+            Json::object()
+                .with("focus", focus)
+                .with("handled", handled)
+                .with("activation", activation)
+                .to_string()
+        };
+        let Some(key) = Key::from_dom(key, shift) else {
+            return Ok(reply(focused.as_deref(), false, Activation::None));
+        };
+        let mut focus = Focus::new();
+        if let Some(id) = &focused {
+            focus.set(id.clone());
+        }
+        if matches!(key, Key::Tab | Key::ShiftTab) {
+            let order = self.inner.focus_order();
+            let at = focus
+                .current(&self.inner)
+                .and_then(|id| order.iter().position(|o| *o == id));
+            let leaving = match (key, at) {
+                (Key::Tab, Some(at)) => at + 1 == order.len(),
+                (Key::ShiftTab, Some(0)) => true,
+                _ => order.is_empty(),
+            };
+            if leaving {
+                return Ok(reply(None, false, Activation::None));
+            }
+        }
+        let activation = focus.key(&mut self.inner, key).map_err(js_err)?;
+        let handled = focus.get().is_some();
+        Ok(reply(focus.get(), handled, activation))
+    }
+
+    /// Interactive node ids in Tab order, as JSON text.
+    #[wasm_bindgen(js_name = focusOrder)]
+    pub fn focus_order(&self) -> String {
+        Json::from(self.inner.focus_order()).to_string()
     }
 
     /// Set a control's value (slider, toggle, choice, ...) as a user would.
@@ -297,6 +349,11 @@ impl Scene {
     #[wasm_bindgen(js_name = setReducedMotion)]
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.inner.set_reduced_motion(reduced);
+    }
+
+    /// Draw a focus ring around `id`, or hide it with `undefined`.
+    pub fn focus(&mut self, id: Option<String>) {
+        self.inner.focus(id.as_deref());
     }
 
     /// The current frame as an SVG string.

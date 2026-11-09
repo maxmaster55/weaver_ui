@@ -94,6 +94,22 @@ export class Document {
     return this;
   }
 
+  /**
+   * Handle a keyboard key for the control `focused` (an id or `null`).
+   * `key` is `KeyboardEvent.key`. Returns `{ focus, handled, activation }`:
+   * the new focused id, whether the document used the key (call
+   * `preventDefault` then), and what pressing did (as from `press`).
+   * Tab past the last control returns `focus: null, handled: false`.
+   */
+  key(focused, key, { shift = false } = {}) {
+    return JSON.parse(this.raw.key(focused ?? undefined, key, shift));
+  }
+
+  /** Interactive node ids in the order Tab visits them. */
+  focusOrder() {
+    return JSON.parse(this.raw.focusOrder());
+  }
+
   /** `{ [id]: { x, y, width, height } }` for a `width × height` area. */
   layout(width, height) {
     return JSON.parse(this.raw.layout(width, height));
@@ -149,6 +165,12 @@ export class Scene {
   show(doc, signals) {
     if (signals) this.raw.showLive(doc.raw, signals.raw);
     else this.raw.show(doc.raw);
+    return this;
+  }
+
+  /** Draw a focus ring around node `id`, or hide it with `null`. */
+  focus(id) {
+    this.raw.focus(id ?? undefined);
     return this;
   }
 
@@ -209,21 +231,55 @@ export function mount(element, doc, options = {}) {
     const box = svg.getBoundingClientRect();
     const x = ((event.clientX - box.left) / box.width) * width;
     const y = ((event.clientY - box.top) / box.height) * height;
-    const result = current.press({ x, y }, { width, height });
+    // Pointer users don't need a focus ring.
+    setFocus(null);
+    handle(current.press({ x, y }, { width, height }));
+  };
+  const handle = (result) => {
     if (result.type === "command") options.onCommand?.(result);
     if (result.type === "changed") {
       options.onChange?.(current);
       update();
     }
   };
+  let focused = null;
+  const setFocus = (id) => {
+    if (id === focused) return;
+    focused = id;
+    scene.focus(id);
+    update();
+  };
+  const onKey = (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const reply = current.key(focused, event.key, { shift: event.shiftKey });
+    setFocus(reply.focus);
+    if (!reply.handled) return;
+    event.preventDefault();
+    handle(reply.activation);
+  };
+  const onFocusIn = () => {
+    // Arriving by keyboard: start at the first control.
+    if (focused !== null || !element.matches(":focus-visible")) return;
+    const [first] = current.focusOrder();
+    if (first) setFocus(first);
+  };
+  const onFocusOut = () => setFocus(null);
 
+
+  if (!element.hasAttribute("tabindex")) element.tabIndex = 0;
   element.addEventListener("click", onClick);
+  element.addEventListener("keydown", onKey);
+  element.addEventListener("focus", onFocusIn);
+  element.addEventListener("blur", onFocusOut);
   update();
   return {
     update,
     destroy() {
       cancelAnimationFrame(frame);
       element.removeEventListener("click", onClick);
+      element.removeEventListener("keydown", onKey);
+      element.removeEventListener("focus", onFocusIn);
+      element.removeEventListener("blur", onFocusOut);
     },
   };
 }

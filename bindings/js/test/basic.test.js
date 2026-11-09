@@ -69,3 +69,28 @@ test("the catalog is described for models", () => {
   assert.ok(types.includes("chart") && !types.some((t) => t.startsWith("watch_")));
   assert.match(catalogPrompt(), /- header \(leaf\): title\*/);
 });
+
+test("keys move focus, press and step values", () => {
+  const doc = Document.fromJson(source);
+  assert.deepEqual(doc.focusOrder(), ["wifi", "restart"]);
+  let reply = doc.key(null, "Tab");
+  assert.equal(reply.focus, "wifi");
+  reply = doc.key("wifi", " ");
+  assert.equal(reply.activation.type, "changed");
+  assert.equal(doc.node("wifi").props.value, true);
+  reply = doc.key("wifi", "Tab");
+  assert.equal(reply.focus, "restart");
+  reply = doc.key("restart", "Enter");
+  assert.deepEqual(reply.activation, { type: "command", command: "restart", args: null });
+  // Tab past the last control hands focus back to the page.
+  assert.deepEqual(doc.key("restart", "Tab"), { focus: null, handled: false, activation: { type: "none" } });
+  assert.equal(doc.key("wifi", "a").handled, false);
+});
+
+test("the scene draws a focus ring", () => {
+  const doc = Document.fromJson(source);
+  const scene = new Scene(400, 300, { reducedMotion: true }).show(doc).focus("restart");
+  assert.match(scene.svg(), /class="focus-ring"/);
+  scene.focus(null);
+  assert.doesNotMatch(scene.svg(), /class="focus-ring"/);
+});

@@ -5,8 +5,88 @@ use std::collections::{BTreeMap, HashMap};
 use weave_core::{Animated, MotionToken, SpringConfig};
 use weaver_layout::AnimatedLayout;
 
-use super::{static_views, SvgRenderer, View};
+use super::{static_views, FocusRing, SvgRenderer, View};
+use crate::layout::Rect;
 use crate::{Document, Signals};
+
+/// The keyboard focus ring: it springs to the focused node and fades in
+/// and out without overshoot.
+struct Ring {
+    target: Option<String>,
+    x: Animated<f64>,
+    y: Animated<f64>,
+    width: Animated<f64>,
+    height: Animated<f64>,
+    opacity: Animated<f64>,
+}
+
+impl Ring {
+    fn new(spatial: SpringConfig, fade: SpringConfig) -> Self {
+        Ring {
+            target: None,
+            x: Animated::resting(0.0, spatial),
+            y: Animated::resting(0.0, spatial),
+            width: Animated::resting(0.0, spatial),
+            height: Animated::resting(0.0, spatial),
+            opacity: Animated::resting(0.0, fade),
+        }
+    }
+
+    fn spatial(&mut self) -> [&mut Animated<f64>; 4] {
+        [&mut self.x, &mut self.y, &mut self.width, &mut self.height]
+    }
+
+    /// Aim at `rect`, or fade out where it is when there is none. A ring
+    /// that was hidden jumps to its first target instead of flying in.
+    fn retarget(&mut self, rect: Option<Rect>) {
+        match rect {
+            Some(r) => {
+                let hidden = self.opacity.value() < 0.01 && self.opacity.target() == 0.0;
+                for (value, to) in self
+                    .spatial()
+                    .into_iter()
+                    .zip([r.x, r.y, r.width, r.height])
+                {
+                    if hidden {
+                        value.snap(to);
+                    } else {
+                        value.set_target(to);
+                    }
+                }
+                self.opacity.set_target(1.0);
+            }
+            None => self.opacity.set_target(0.0),
+        }
+    }
+
+    fn settle(&mut self) {
+        for value in self.spatial() {
+            value.settle();
+        }
+        self.opacity.settle();
+    }
+
+    fn advance(&mut self, dt: f64) -> bool {
+        let mut active = self.opacity.advance(dt);
+        for value in self.spatial() {
+            active |= value.advance(dt);
+        }
+        active
+    }
+
+    fn frame(&self) -> Option<FocusRing> {
+        Some(FocusRing {
+            rect: Rect::new(
+                self.x.value(),
+                self.y.value(),
+                self.width.value(),
+                self.height.value(),
+            ),
+            opacity: self.opacity.value().clamp(0.0, 1.0),
+        })
+        .filter(|ring| ring.opacity > 0.001)
+    }
+}
 
 struct Appear {
     spring: Animated<f64>,
@@ -43,6 +123,7 @@ pub struct Scene {
     appear: HashMap<String, Appear>,
     numbers: HashMap<String, Animated<f64>>,
     series: HashMap<String, Vec<Animated<f64>>>,
+    ring: Ring,
     spring: SpringConfig,
     clock: f64,
     stagger: f64,
@@ -60,6 +141,15 @@ impl Scene {
             appear: HashMap::new(),
             numbers: HashMap::new(),
             series: HashMap::new(),
+            ring: Ring::new(
+                MotionToken::DefaultSpatial
+                    .spring_config()
+                    .expect("spatial tokens are springs"),
+                // Critically damped: opacity never overshoots.
+                MotionToken::GentleSpatial
+                    .spring_config()
+                    .expect("spatial tokens are springs"),
+            ),
             spring: MotionToken::DefaultSpatial
                 .spring_config()
                 .expect("spatial tokens are springs"),
@@ -82,6 +172,23 @@ impl Scene {
         if reduced {
             self.settle();
         }
+    }
+
+    /// Draw a focus ring around `id` (see [`Focus`](crate::Focus)), or hide
+    /// it with `None`. The ring springs from node to node and fades in and
+    /// out; call this whenever focus changes.
+    pub fn focus(&mut self, id: Option<&str>) {
+        self.ring.target = id.map(str::to_owned);
+        let rect = self.focus_rect();
+        self.ring.retarget(rect);
+        if self.reduced_motion {
+            self.ring.settle();
+        }
+    }
+
+    fn focus_rect(&self) -> Option<Rect> {
+        let id = self.ring.target.as_deref()?;
+        self.targets.get(id).map(|view| view.rect)
     }
 
     /// Show a document using its literal props.
@@ -149,6 +256,9 @@ impl Scene {
             .set_targets(views.iter().map(|(id, v)| (id.clone(), v.rect)));
         self.targets = views;
         self.doc = Some(doc.clone());
+        // Follow the focused node if it moved, and fade out if it is gone.
+        let rect = self.focus_rect();
+        self.ring.retarget(rect);
         if self.reduced_motion {
             self.settle();
         }
@@ -166,6 +276,7 @@ impl Scene {
         for v in self.series.values_mut().flatten() {
             v.settle();
         }
+        self.ring.settle();
         self.boxes.set_reduced_motion(true);
         self.boxes.set_reduced_motion(self.reduced_motion);
     }
@@ -186,6 +297,7 @@ impl Scene {
         for v in self.series.values_mut().flatten() {
             active |= v.advance(dt);
         }
+        active |= self.ring.advance(dt);
         active
     }
 
@@ -210,6 +322,6 @@ impl Scene {
                 view.series = Some(s.iter().map(Animated::value).collect());
             }
         }
-        self.renderer.paint(doc, &views)
+        self.renderer.paint(doc, &views, self.ring.frame())
     }
 }

@@ -22,7 +22,8 @@ built-in animated SVG renderer.
   or the document is left untouched.
 - **Signals** bind props to live data you supply; a source that can't be read
   shows as offline instead of a made-up value.
-- **Interaction**: toggles, sliders and choices update locally; buttons hand
+- **Interaction**: toggles, sliders and choices update locally, by pointer
+  or keyboard (Tab, arrows, Enter); buttons hand
   you a command to run with your own permissions.
 - **Optional rendering**: layout, charts, icons and spring animation, each
   behind a cargo feature. The core has no dependencies.
@@ -193,6 +194,39 @@ rectangles, numbers count to their new value and chart series morph.
 Prefer your own renderer? Use `doc.layout(w, h)` for rectangles and match on
 `doc.kind_of(node)`: every catalog entry maps to one of a fixed set of `Kind`s.
 
+## Keyboard
+
+`Focus` turns keys into the same bounded changes a pointer makes. Tab and
+Shift-Tab move through the controls in tree order, Enter and Space press,
+and the arrows, Home and End move sliders, steppers, tabs and choices (by
+the node's `step` prop, or a twentieth of the range).
+
+```rust
+use weaver_genui::prelude::*;
+
+let mut doc = Document::new(
+    "d",
+    Node::new("page", "page")
+        .child(Node::new("night", "toggle").prop("label", "Night light").prop("on", false))
+        .child(Node::new("bright", "slider").prop("label", "Brightness").prop("value", 40).prop("max", 100).prop("step", 10)),
+);
+let mut focus = Focus::new();
+focus.key(&mut doc, Key::Tab)?;   // the toggle
+focus.key(&mut doc, Key::Space)?; // on
+focus.key(&mut doc, Key::Tab)?;   // the slider
+focus.key(&mut doc, Key::Right)?; // 40 -> 50
+assert_eq!(doc.node("bright").unwrap().num_prop("value"), Some(50.0));
+# Ok::<(), weaver_genui::Error>(())
+```
+
+Draw the ring with `scene.focus(focus.current(&doc))`: it springs from
+control to control and fades in and out, and reduced motion snaps it. In
+the browser, `mount` does all of this for you.
+
+<p align="center">
+  <img src="assets/focus.gif" width="520" alt="A focus ring moving through a settings panel: a toggle flips on, a brightness slider steps up, a scale choice moves to 150%, then focus lands on the buttons">
+</p>
+
 ## JavaScript and TypeScript
 
 The whole library, renderer included, also runs in the browser and Node
@@ -241,6 +275,8 @@ convert -delay 3 -loop 0 /tmp/frames/build-*.svg -layers Optimize assets/build.g
 convert -delay 3 -loop 0 /tmp/frames/patch-*.svg -layers Optimize assets/patch.gif
 cargo run --example tasks --features svg,motion -- /tmp/tasks
 convert -delay 3 -loop 0 /tmp/tasks/tasks-*.svg -layers Optimize assets/tasks.gif
+cargo run --example focus --features svg,motion -- /tmp/focus
+convert -delay 3 -loop 0 /tmp/focus/focus-*.svg -layers Optimize assets/focus.gif
 ```
 
 ImageMagick needs `rsvg-convert` (librsvg) to read SVG.

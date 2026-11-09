@@ -18,6 +18,14 @@ export function catalogSchema(options?: CatalogOptions): { [key: string]: Json }
 /** A short guide to the components, to put in a model's system prompt. */
 export function catalogPrompt(options?: CatalogOptions): string;
 
+export interface KeyReply {
+  /** The focused id after the key, or null when focus left the document. */
+  focus: string | null;
+  /** Whether the document used the key (call preventDefault then). */
+  handled: boolean;
+  activation: Activation;
+}
+
 export class Document {
   /** Parse a document from JSON text or a plain object. */
   static fromJson(source: string | object, options?: { catalog?: "standard" | "desktop" }): Document;
@@ -29,6 +37,10 @@ export class Document {
   node(id: string): any | undefined;
   press(nodeId: string): Activation;
   press(point: { x: number; y: number }, size: { width: number; height: number }): Activation;
+  /** Handle `KeyboardEvent.key` for the focused control (an id or null). */
+  key(focused: string | null, key: string, options?: { shift?: boolean }): KeyReply;
+  /** Interactive node ids in Tab order. */
+  focusOrder(): string[];
   setValue(nodeId: string, value: Json): this;
   layout(width: number, height: number): Record<string, Rect>;
 }
@@ -50,6 +62,8 @@ export class Scene {
   show(doc: Document, signals?: Signals): this;
   advance(dt: number): boolean;
   settle(): this;
+  /** Draw a focus ring around node `id`, or hide it with null. */
+  focus(id: string | null): this;
   svg(): string;
 }
 

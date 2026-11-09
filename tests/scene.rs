@@ -70,3 +70,95 @@ fn reduced_motion_jumps_to_the_new_value() {
     scene.advance(1.0 / 60.0);
     assert_eq!(numbers(&scene.svg()), vec!["37"]);
 }
+
+fn two_buttons() -> Document {
+    Document::new(
+        "d",
+        Node::new("page", "page")
+            .child(Node::new("a", "button").prop("label", "One"))
+            .child(Node::new("b", "button").prop("label", "Two")),
+    )
+}
+
+/// The focus ring's `(x, y, opacity)`, if one is drawn.
+fn ring(svg: &str) -> Option<(f64, f64, f64)> {
+    let tag = &svg[svg.find(r#"class="focus-ring""#)?..];
+    let attr = |name: &str| -> f64 {
+        let start = tag.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
+        tag[start..start + tag[start..].find('"').unwrap()]
+            .parse()
+            .unwrap()
+    };
+    Some((attr("x"), attr("y"), attr("opacity")))
+}
+
+#[test]
+fn the_focus_ring_springs_between_nodes_and_settles_exactly() {
+    let doc = two_buttons();
+    let layout = doc.layout(300.0, 200.0);
+    let (a, b) = (layout["a"], layout["b"]);
+    let mut scene = Scene::new(SvgRenderer::new(300.0, 200.0));
+    scene.show(&doc);
+    scene.settle();
+    assert_eq!(ring(&scene.svg()), None);
+
+    scene.focus(Some("a"));
+    while scene.advance(1.0 / 60.0) {}
+    assert_eq!(ring(&scene.svg()), Some((a.x - 4.0, a.y - 4.0, 1.0)));
+
+    scene.focus(Some("b"));
+    scene.advance(1.0 / 60.0);
+    let (_, mid_y, _) = ring(&scene.svg()).unwrap();
+    assert!(
+        mid_y > a.y - 4.0 && mid_y < b.y - 4.0,
+        "the ring should travel"
+    );
+    while scene.advance(1.0 / 60.0) {}
+    assert_eq!(ring(&scene.svg()), Some((b.x - 4.0, b.y - 4.0, 1.0)));
+
+    scene.focus(None);
+    scene.advance(1.0 / 60.0);
+    let (_, _, fading) = ring(&scene.svg()).unwrap();
+    assert!(fading < 1.0 && fading > 0.0);
+    while scene.advance(1.0 / 60.0) {}
+    assert_eq!(ring(&scene.svg()), None);
+}
+
+#[test]
+fn the_focus_ring_fades_without_overshoot() {
+    let mut scene = Scene::new(SvgRenderer::new(300.0, 200.0));
+    scene.show(&two_buttons());
+    scene.settle();
+    scene.focus(Some("a"));
+    while scene.advance(1.0 / 120.0) {
+        if let Some((_, _, opacity)) = ring(&scene.svg()) {
+            assert!(opacity <= 1.0, "opacity overshot: {opacity}");
+        }
+    }
+}
+
+#[test]
+fn reduced_motion_snaps_the_focus_ring() {
+    let doc = two_buttons();
+    let b = doc.layout(300.0, 200.0)["b"];
+    let mut scene = Scene::new(SvgRenderer::new(300.0, 200.0));
+    scene.set_reduced_motion(true);
+    scene.show(&doc);
+    scene.focus(Some("a"));
+    scene.focus(Some("b"));
+    assert_eq!(ring(&scene.svg()), Some((b.x - 4.0, b.y - 4.0, 1.0)));
+    scene.focus(None);
+    assert_eq!(ring(&scene.svg()), None);
+}
+
+#[test]
+fn the_static_renderer_draws_the_focus_ring() {
+    let doc = two_buttons();
+    let a = doc.layout(300.0, 200.0)["a"];
+    let renderer = SvgRenderer::new(300.0, 200.0);
+    assert_eq!(
+        ring(&renderer.render_focused(&doc, Some("a"))),
+        Some((a.x - 4.0, a.y - 4.0, 1.0))
+    );
+    assert_eq!(ring(&renderer.render_focused(&doc, None)), None);
+}

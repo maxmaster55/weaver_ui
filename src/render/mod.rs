@@ -118,6 +118,16 @@ impl Default for Theme {
     }
 }
 
+/// Space between a focused node and its ring.
+const FOCUS_GAP: f64 = 4.0;
+
+/// Where the keyboard focus ring is drawn in one frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FocusRing {
+    pub rect: Rect,
+    pub opacity: f64,
+}
+
 /// Everything the painter needs to know about one node in one frame.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct View {
@@ -173,7 +183,19 @@ impl SvgRenderer {
     pub fn render(&self, doc: &Document) -> String {
         let layout = doc.layout(self.width, self.height);
         let views = static_views(doc, &layout, |_, _| None, |_| Vec::new());
-        self.paint(doc, &views)
+        self.paint(doc, &views, None)
+    }
+
+    /// Draw a document with a focus ring around the node `focused` (see
+    /// [`Focus`](crate::Focus)).
+    pub fn render_focused(&self, doc: &Document, focused: Option<&str>) -> String {
+        let layout = doc.layout(self.width, self.height);
+        let views = static_views(doc, &layout, |_, _| None, |_| Vec::new());
+        let ring = focused.and_then(|id| layout.get(id)).map(|rect| FocusRing {
+            rect: *rect,
+            opacity: 1.0,
+        });
+        self.paint(doc, &views, ring)
     }
 
     /// Draw a document, reading bound props from `signals` and chart
@@ -186,10 +208,15 @@ impl SvgRenderer {
             |node, prop| signals.read_bound(node, prop, context),
             |id| signals.history(id),
         );
-        self.paint(doc, &views)
+        self.paint(doc, &views, None)
     }
 
-    pub(crate) fn paint(&self, doc: &Document, views: &BTreeMap<String, View>) -> String {
+    pub(crate) fn paint(
+        &self,
+        doc: &Document,
+        views: &BTreeMap<String, View>,
+        ring: Option<FocusRing>,
+    ) -> String {
         let t = &self.theme;
         let mut svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" font-family="{font}"><rect width="100%" height="100%" fill="{bg}"/>"#,
@@ -200,6 +227,20 @@ impl SvgRenderer {
         );
         let mut order = 0usize;
         paint_node(doc, &doc.root, views, t, &mut svg, &mut order);
+        if let Some(ring) = ring.filter(|r| r.opacity > 0.001) {
+            let r = ring.rect;
+            let _ = write!(
+                svg,
+                r#"<rect class="focus-ring" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="none" stroke="{}" stroke-width="2" opacity="{:.3}"/>"#,
+                r.x - FOCUS_GAP,
+                r.y - FOCUS_GAP,
+                (r.width + 2.0 * FOCUS_GAP).max(0.0),
+                (r.height + 2.0 * FOCUS_GAP).max(0.0),
+                t.radius + FOCUS_GAP,
+                t.accent,
+                ring.opacity.clamp(0.0, 1.0)
+            );
+        }
         svg.push_str("</svg>");
         svg
     }
@@ -357,6 +398,7 @@ fn shown_number(node: &Node, view: &View) -> String {
 }
 
 /// Decimal places `shown_number` would print for `n` (0 to 2).
+#[cfg(feature = "motion")]
 pub(crate) fn places_of(n: f64) -> usize {
     let n = if n.abs() >= 100.0 { n.round() } else { n };
     format_number(n).split('.').nth(1).map_or(0, str::len)
