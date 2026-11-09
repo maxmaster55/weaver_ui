@@ -194,6 +194,35 @@ rectangles, numbers count to their new value and chart series morph.
 Prefer your own renderer? Use `doc.layout(w, h)` for rectangles and match on
 `doc.kind_of(node)`: every catalog entry maps to one of a fixed set of `Kind`s.
 
+## Tables
+
+A `table` takes `columns` and `rows`. Numeric columns are right-aligned and
+sort as numbers; pressing a header (or Left/Right and Enter with `Focus`)
+sorts by it, and pressing again flips the order. In a `Scene` the rows
+spring to their new places, whether the sort changed or new rows arrived
+in a patch.
+
+```rust
+use weaver_genui::prelude::*;
+
+let rows = Json::Arr(vec![
+    Json::Arr(vec!["api".into(), 112.into()]),
+    Json::Arr(vec!["cdn".into(), 9.into()]),
+]);
+let mut doc = Document::new(
+    "d",
+    Node::new("svc", "table").prop("columns", vec!["Service", "p95 ms"]).prop("rows", rows),
+);
+doc.validate()?;
+doc.sort_table("svc", "p95 ms")?; // or a press on the header
+assert_eq!(weaver_genui::table::display_order(doc.node("svc").unwrap()), [1, 0]);
+# Ok::<(), weaver_genui::Error>(())
+```
+
+<p align="center">
+  <img src="assets/table.gif" width="560" alt="A services table sorting by latency, flipping to descending, then reordering itself as new numbers arrive">
+</p>
+
 ## Keyboard
 
 `Focus` turns keys into the same bounded changes a pointer makes. Tab and
@@ -247,7 +276,7 @@ mount(document.querySelector("#app"), Document.fromJson(json), {
 | --- | --- |
 | Layout | `page`, `column`, `row`, `panel` / `card`, `list`, `button_group`, `quick_actions` |
 | Content | `header`, `text`, `label`, `value`, `status`, `badge`, `icon`, `divider`, `code`, `terminal` |
-| Data | `chart` (line, area, bar, donut), `sparkline`, `meter`, `arc_meter`, `progress` |
+| Data | `table`, `chart` (line, area, bar, donut), `sparkline`, `meter`, `arc_meter`, `progress` |
 | Input | `button`, `toggle`, `slider`, `choice`, `stepper`, `tabs`, `item` |
 | Feedback | `toast`, `loading`, `empty`, `error` |
 
@@ -275,6 +304,8 @@ convert -delay 3 -loop 0 /tmp/frames/build-*.svg -layers Optimize assets/build.g
 convert -delay 3 -loop 0 /tmp/frames/patch-*.svg -layers Optimize assets/patch.gif
 cargo run --example tasks --features svg,motion -- /tmp/tasks
 convert -delay 3 -loop 0 /tmp/tasks/tasks-*.svg -layers Optimize assets/tasks.gif
+cargo run --example table --features svg,motion -- /tmp/table
+convert -delay 3 -loop 0 /tmp/table/table-*.svg -layers Optimize assets/table.gif
 cargo run --example focus --features svg,motion -- /tmp/focus
 convert -delay 3 -loop 0 /tmp/focus/focus-*.svg -layers Optimize assets/focus.gif
 ```

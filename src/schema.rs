@@ -36,6 +36,9 @@ pub enum PropType {
     Numbers,
     /// An array of strings.
     Texts,
+    /// An array of rows, each an array of string, number, boolean or null
+    /// cells.
+    Rows,
     /// One of a fixed set of strings.
     OneOf(&'static [&'static str]),
 }
@@ -62,7 +65,7 @@ macro_rules! p {
     };
 }
 
-use PropType::{Bool, Number, Numbers, OneOf, Text, Texts};
+use PropType::{Bool, Number, Numbers, OneOf, Rows, Text, Texts};
 
 const TONES: &[&str] = &["good", "warn", "bad", "neutral"];
 
@@ -135,6 +138,7 @@ pub fn describe(kind: Kind) -> &'static str {
         Kind::Empty => "an empty-state message",
         Kind::Error => "an error message",
         Kind::PinControl => "a PIN entry pad",
+        Kind::Table => "rows of data under column headers; the user can sort by a column",
         Kind::Unknown => "a custom component",
     }
 }
@@ -235,6 +239,12 @@ pub fn props_of(kind: Kind) -> &'static [PropSpec] {
         Kind::Toast | Kind::Loading | Kind::Empty | Kind::Error => {
             &[p!("message", Text, "the message")]
         }
+        Kind::Table => &[
+            p!("columns", Texts, "header names, at most 16"),
+            p!("rows", Rows, "one array of cells per row, at most 200"),
+            p!("sort_by", Text, "the column to sort by"),
+            p!("sort_desc", Bool, "sort descending"),
+        ],
         _ => &[],
     }
 }
@@ -252,6 +262,20 @@ fn type_schema(ty: PropType) -> Json {
             .with("type", "array")
             .with("items", Json::object().with("type", "string")),
         OneOf(values) => Json::object().with("enum", strings(values.iter().copied())),
+        Rows => Json::object()
+            .with("type", "array")
+            .with("maxItems", crate::table::MAX_ROWS)
+            .with(
+                "items",
+                Json::object()
+                    .with("type", "array")
+                    .with("maxItems", crate::table::MAX_COLUMNS)
+                    .with(
+                        "items",
+                        Json::object()
+                            .with("type", strings(["string", "number", "boolean", "null"])),
+                    ),
+            ),
     }
 }
 

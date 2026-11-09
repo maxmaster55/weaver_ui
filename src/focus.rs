@@ -2,8 +2,10 @@
 //!
 //! [`Focus`] remembers which interactive node has the keyboard and turns key
 //! presses into the same bounded changes a pointer makes. Tab moves through
-//! buttons, toggles, sliders, steppers, tabs and choices in tree order;
-//! Enter and Space press; arrows, Home and End move values and selections.
+//! buttons, toggles, sliders, steppers, tabs, choices and tables in tree
+//! order; Enter and Space press; arrows, Home and End move values and
+//! selections (wrapping round for tabs and choices) and pick a table's
+//! sort column.
 //!
 //! ```
 //! use weaver_genui::prelude::*;
@@ -176,8 +178,13 @@ fn act(doc: &mut Document, id: &str, key: Key) -> Result<Activation> {
                 (Key::Enter | Key::Space, Some(at), Some(last)) => {
                     Some(if at == last { 0 } else { at + 1 })
                 }
-                (Key::Right | Key::Up, Some(at), Some(last)) => Some((at + 1).min(last)),
-                (Key::Left | Key::Down, Some(at), _) => Some(at.saturating_sub(1)),
+                // Arrows wrap, as in the WAI-ARIA tabs and radio group patterns.
+                (Key::Right | Key::Up, Some(at), Some(last)) => {
+                    Some(if at == last { 0 } else { at + 1 })
+                }
+                (Key::Left | Key::Down, Some(at), Some(last)) => {
+                    Some(if at == 0 { last } else { at - 1 })
+                }
                 (Key::Home, _, _) => Some(0),
                 (Key::End, _, last) => last,
                 (_, None, _) => Some(0),
@@ -224,6 +231,29 @@ fn act(doc: &mut Document, id: &str, key: Key) -> Result<Activation> {
             }
             doc.set_local_property(id, "value", Json::Num(next))?;
             Ok(Activation::Changed)
+        }
+        Kind::Table => {
+            let columns: Vec<String> = crate::table::columns(&node)
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            let Some(last) = columns.len().checked_sub(1) else {
+                return Ok(Activation::None);
+            };
+            let at = crate::table::sort_column(&node);
+            let target = match (key, at) {
+                // Enter flips the direction (or starts sorting by the first column).
+                (Key::Enter | Key::Space, at) => at.unwrap_or(0),
+                (Key::Right | Key::Down, Some(at)) => (at + 1).min(last),
+                (Key::Left | Key::Up, Some(at)) => at.saturating_sub(1),
+                (Key::Right | Key::Down | Key::Home, None) | (Key::Home, _) => 0,
+                (Key::End, _) => last,
+                _ => return Ok(Activation::None),
+            };
+            if Some(target) == at && !press {
+                return Ok(Activation::None);
+            }
+            doc.sort_table(id, &columns[target])
         }
         _ if press => doc.press(id),
         _ => Ok(Activation::None),

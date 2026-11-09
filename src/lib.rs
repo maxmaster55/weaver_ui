@@ -64,6 +64,7 @@ pub mod render;
 pub mod round;
 pub mod schema;
 mod signals;
+pub mod table;
 mod validate;
 
 pub use catalog::{kind_of, Catalog, Component, Kind, Limits};

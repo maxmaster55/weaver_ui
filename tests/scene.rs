@@ -162,3 +162,60 @@ fn the_static_renderer_draws_the_focus_ring() {
     );
     assert_eq!(ring(&renderer.render_focused(&doc, None)), None);
 }
+
+fn ranked(sort_desc: bool) -> Document {
+    let rows = Json::Arr(
+        [("api", 112), ("auth", 48), ("cdn", 9)]
+            .iter()
+            .map(|(name, ms)| Json::Arr(vec![(*name).into(), (*ms).into()]))
+            .collect(),
+    );
+    Document::new(
+        "d",
+        Node::new("t", "table")
+            .prop("columns", vec!["Service", "ms"])
+            .prop("rows", rows)
+            .prop("sort_by", "ms")
+            .prop("sort_desc", sort_desc),
+    )
+}
+
+/// The y of each row's first cell, by name.
+fn row_y(svg: &str, name: &str) -> f64 {
+    let at = svg.find(&format!(">{name}</text>")).expect("row drawn");
+    let tag = &svg[svg[..at].rfind("<text").unwrap()..at];
+    let start = tag.find(" y=\"").unwrap() + 4;
+    tag[start..start + tag[start..].find('"').unwrap()]
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn table_rows_spring_to_their_new_order_and_settle_exactly() {
+    let mut scene = Scene::new(SvgRenderer::new(400.0, 200.0));
+    scene.show(&ranked(false));
+    scene.settle();
+    let (top, bottom) = (row_y(&scene.svg(), "cdn"), row_y(&scene.svg(), "api"));
+    assert!(top < bottom);
+
+    scene.show(&ranked(true));
+    scene.advance(1.0 / 60.0);
+    let moving = row_y(&scene.svg(), "api");
+    assert!(
+        moving < bottom && moving > top,
+        "api should be on its way up"
+    );
+    while scene.advance(1.0 / 60.0) {}
+    assert_eq!(row_y(&scene.svg(), "api"), top);
+    assert_eq!(row_y(&scene.svg(), "cdn"), bottom);
+}
+
+#[test]
+fn reduced_motion_reorders_table_rows_at_once() {
+    let mut scene = Scene::new(SvgRenderer::new(400.0, 200.0));
+    scene.set_reduced_motion(true);
+    scene.show(&ranked(false));
+    let top = row_y(&scene.svg(), "cdn");
+    scene.show(&ranked(true));
+    assert_eq!(row_y(&scene.svg(), "api"), top);
+}

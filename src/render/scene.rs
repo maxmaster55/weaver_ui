@@ -123,6 +123,9 @@ pub struct Scene {
     appear: HashMap<String, Appear>,
     numbers: HashMap<String, Animated<f64>>,
     series: HashMap<String, Vec<Animated<f64>>>,
+    /// Table rows by node id and row key: each row's display slot, so rows
+    /// spring to their new place when the order changes.
+    rows: HashMap<String, HashMap<String, Animated<f64>>>,
     ring: Ring,
     spring: SpringConfig,
     clock: f64,
@@ -141,6 +144,7 @@ impl Scene {
             appear: HashMap::new(),
             numbers: HashMap::new(),
             series: HashMap::new(),
+            rows: HashMap::new(),
             ring: Ring::new(
                 MotionToken::DefaultSpatial
                     .spring_config()
@@ -238,6 +242,20 @@ impl Scene {
                     .or_insert_with(|| Animated::resting(0.0, self.spring));
                 value.set_target(n);
             }
+            if let Some(slots) = &view.row_slots {
+                let keys = crate::table::row_keys(node);
+                let rows = self.rows.entry(id.clone()).or_default();
+                rows.retain(|key, _| keys.contains(key));
+                for (key, slot) in keys.into_iter().zip(slots) {
+                    match rows.get_mut(&key) {
+                        Some(row) => row.set_target(*slot),
+                        // A new row starts in place; the table fades it in.
+                        None => {
+                            rows.insert(key, Animated::resting(*slot, self.spring));
+                        }
+                    }
+                }
+            }
             if let Some(series) = &view.series {
                 let values = self.series.entry(id.clone()).or_default();
                 values.truncate(series.len());
@@ -252,6 +270,7 @@ impl Scene {
         self.appear.retain(|id, _| views.contains_key(id));
         self.numbers.retain(|id, _| views.contains_key(id));
         self.series.retain(|id, _| views.contains_key(id));
+        self.rows.retain(|id, _| views.contains_key(id));
         self.boxes
             .set_targets(views.iter().map(|(id, v)| (id.clone(), v.rect)));
         self.targets = views;
@@ -276,6 +295,9 @@ impl Scene {
         for v in self.series.values_mut().flatten() {
             v.settle();
         }
+        for row in self.rows.values_mut().flat_map(HashMap::values_mut) {
+            row.settle();
+        }
         self.ring.settle();
         self.boxes.set_reduced_motion(true);
         self.boxes.set_reduced_motion(self.reduced_motion);
@@ -297,6 +319,9 @@ impl Scene {
         for v in self.series.values_mut().flatten() {
             active |= v.advance(dt);
         }
+        for row in self.rows.values_mut().flat_map(HashMap::values_mut) {
+            active |= row.advance(dt);
+        }
         active |= self.ring.advance(dt);
         active
     }
@@ -317,6 +342,13 @@ impl Scene {
                     view.number = Some(n.value());
                     view.places = Some(super::places_of(target));
                 }
+            }
+            if let (Some(rows), Some(node)) = (self.rows.get(id), doc.node(id)) {
+                let slots = crate::table::row_keys(node)
+                    .iter()
+                    .map(|key| rows.get(key).map_or(0.0, Animated::value))
+                    .collect();
+                view.row_slots = Some(slots);
             }
             if let Some(s) = self.series.get(id) {
                 view.series = Some(s.iter().map(Animated::value).collect());

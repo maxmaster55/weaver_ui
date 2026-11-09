@@ -94,3 +94,14 @@ test("the scene draws a focus ring", () => {
   scene.focus(null);
   assert.doesNotMatch(scene.svg(), /class="focus-ring"/);
 });
+
+test("pressing a table header sorts it", () => {
+  const doc = Document.fromJson({
+    version: "1.0", document_id: "t", revision: 1,
+    root: { id: "svc", type: "table", props: { columns: ["Service", "ms"], rows: [["api", 112], ["cdn", 9]] } },
+  });
+  const box = doc.layout(400, 200).svc;
+  const reply = doc.press({ x: box.x + box.width * 0.75, y: box.y + 8 }, { width: 400, height: 200 });
+  assert.equal(reply.type, "changed");
+  assert.equal(doc.node("svc").props.sort_by, "ms");
+});

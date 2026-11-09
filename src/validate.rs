@@ -45,6 +45,9 @@ pub(crate) fn node<'a>(
     bounds(node)?;
     actions(node, kind)?;
     literal_values(node, kind)?;
+    if kind == Kind::Table {
+        crate::table::validate(node).map_err(|e| invalid(node, e))?;
+    }
 
     if !spec.children_allowed() && !node.children.is_empty() {
         return Err(Error::LeafWithChildren(node.type_id.clone()));

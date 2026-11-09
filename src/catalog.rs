@@ -63,6 +63,7 @@ pub enum Kind {
     Error,
     SourceBadge,
     PinControl,
+    Table,
     /// A component with no built-in behaviour.
     Unknown,
 }
@@ -87,7 +88,13 @@ impl Kind {
     pub fn is_interactive(self) -> bool {
         matches!(
             self,
-            Kind::Action | Kind::Tabs | Kind::Toggle | Kind::Choice | Kind::Stepper | Kind::Slider
+            Kind::Action
+                | Kind::Tabs
+                | Kind::Toggle
+                | Kind::Choice
+                | Kind::Stepper
+                | Kind::Slider
+                | Kind::Table
         )
     }
 }
@@ -251,6 +258,7 @@ const STANDARD: &[Entry] = &[
     ("empty", Kind::Empty, false, &[]),
     ("error", Kind::Error, false, &[]),
     ("badge", Kind::SourceBadge, false, &[]),
+    ("table", Kind::Table, false, &["columns"]),
     // WUI v1 circular-display profile.
     ("watch_page", Kind::Page, true, &[]),
     ("watch_header", Kind::Header, false, &["title"]),

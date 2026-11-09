@@ -90,6 +90,16 @@ impl Document {
             return Ok(Activation::None);
         };
         let r = layout[&id];
+        if let Some(node) = self.node(&id).filter(|n| self.kind_of(n) == Kind::Table) {
+            // Only the header row sorts; pressing a data row does nothing.
+            let columns = crate::table::columns(node);
+            if y > r.y + crate::table::HEADER_HEIGHT || columns.is_empty() {
+                return Ok(Activation::None);
+            }
+            let at = (((x - r.x) / r.width.max(1.0)) * columns.len() as f64) as usize;
+            let column = columns[at.min(columns.len() - 1)].to_owned();
+            return self.sort_table(&id, &column);
+        }
         let region = HitRegion {
             node_id: id.clone(),
             type_id: self
@@ -127,11 +137,7 @@ fn contains(r: &Rect, x: f64, y: f64) -> bool {
 }
 
 fn is_interactive(doc: &Document, node: &Node) -> bool {
-    node.actions.is_some()
-        || matches!(
-            doc.kind_of(node),
-            Kind::Action | Kind::Toggle | Kind::Tabs | Kind::Choice | Kind::Stepper | Kind::Slider
-        )
+    node.actions.is_some() || doc.kind_of(node).is_interactive()
 }
 
 fn build(
@@ -184,6 +190,14 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
             Style::new().content(chip_width(str_prop(node, "label")), 24.0)
         }
         Kind::Divider => Style::new().height(1.0),
+        Kind::Table => {
+            let rows = crate::table::rows(node).len() as f64;
+            let columns = crate::table::columns(node).len().max(1) as f64;
+            Style::new().content(
+                (columns * 96.0).max(320.0),
+                crate::table::HEADER_HEIGHT + rows * crate::table::ROW_HEIGHT,
+            )
+        }
         Kind::Icon => {
             let size = node.num_prop("size").unwrap_or(24.0);
             Style::new().size(size, size).align_self(Align::Start)

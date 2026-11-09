@@ -111,8 +111,11 @@ fn arrows_and_enter_move_through_choices() {
     assert_eq!(selected(&doc).as_deref(), Some("mid"));
     focus.key(&mut doc, Key::End).unwrap();
     assert_eq!(selected(&doc).as_deref(), Some("high"));
-    assert_eq!(focus.key(&mut doc, Key::Right).unwrap(), Activation::None);
-    focus.key(&mut doc, Key::Enter).unwrap(); // wraps to the first
+    focus.key(&mut doc, Key::Right).unwrap(); // arrows wrap round
+    assert_eq!(selected(&doc).as_deref(), Some("low"));
+    focus.key(&mut doc, Key::Left).unwrap();
+    assert_eq!(selected(&doc).as_deref(), Some("high"));
+    focus.key(&mut doc, Key::Enter).unwrap(); // Enter wraps too
     assert_eq!(selected(&doc).as_deref(), Some("low"));
 }
 

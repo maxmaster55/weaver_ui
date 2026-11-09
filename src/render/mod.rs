@@ -148,6 +148,9 @@ pub(crate) struct View {
     pub series: Option<Vec<f64>>,
     /// Quality of the bound value, if bound.
     pub quality: Option<DataQuality>,
+    /// For a table: the display slot of each data row (0 = top), fractional
+    /// while rows move.
+    pub row_slots: Option<Vec<f64>>,
 }
 
 /// Renders documents to SVG strings.
@@ -294,6 +297,14 @@ pub(crate) fn static_views(
                 }
             }
         }
+        if kind == Kind::Table {
+            let order = crate::table::display_order(node);
+            let mut slots = vec![0.0; order.len()];
+            for (slot, &row) in order.iter().enumerate() {
+                slots[row] = slot as f64;
+            }
+            view.row_slots = Some(slots);
+        }
         views.insert(node.id.clone(), view);
     }
     views
@@ -414,6 +425,119 @@ fn fraction(node: &Node, view: &View) -> f64 {
         0.0
     } else {
         ((v - min) / (max - min)).clamp(0.0, 1.0)
+    }
+}
+
+/// Cut `text` to fit `width` at `size`, ending with an ellipsis.
+fn fit(text: &str, width: f64, size: f64) -> String {
+    let max = (width / (size * 0.56)).floor().max(0.0) as usize;
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(max.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
+fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
+    use crate::table::{
+        cell_text, columns, is_numeric, rows, sort_column, HEADER_HEIGHT, ROW_HEIGHT,
+    };
+    rect(svg, r, t.radius, &t.surface);
+    let columns = columns(node);
+    if columns.is_empty() {
+        return;
+    }
+    let rows = rows(node);
+    let numeric: Vec<bool> = (0..columns.len()).map(|c| is_numeric(&rows, c)).collect();
+    let col_w = r.width / columns.len() as f64;
+    let pad = 14.0;
+    let sorted = sort_column(node);
+    let desc = node
+        .get("sort_desc")
+        .and_then(Json::as_bool)
+        .unwrap_or(false);
+    // Header.
+    for (c, name) in columns.iter().enumerate() {
+        let mut label = name.to_uppercase();
+        let color = if sorted == Some(c) {
+            label.push_str(if desc { " ↓" } else { " ↑" });
+            &t.accent
+        } else {
+            &t.muted
+        };
+        let label = fit(&label, col_w - 2.0 * pad, 11.0);
+        let y = r.y + HEADER_HEIGHT / 2.0 + 4.0;
+        if numeric[c] {
+            text_end(
+                svg,
+                r.x + col_w * (c + 1) as f64 - pad,
+                y,
+                11.0,
+                700,
+                color,
+                &label,
+            );
+        } else {
+            text(
+                svg,
+                r.x + col_w * c as f64 + pad,
+                y,
+                11.0,
+                700,
+                color,
+                &label,
+            );
+        }
+    }
+    let line = |svg: &mut String, y: f64| {
+        let _ = write!(
+            svg,
+            r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="1" fill="{}"/>"#,
+            r.x + pad / 2.0,
+            y,
+            (r.width - pad).max(0.0),
+            t.surface_alt
+        );
+    };
+    line(svg, r.y + HEADER_HEIGHT);
+    // Rows, each at its (possibly moving) slot; dividers stay put.
+    let fits = ((r.height - HEADER_HEIGHT) / ROW_HEIGHT).floor().max(0.0) as usize;
+    for slot in 1..rows.len().min(fits) {
+        line(svg, r.y + HEADER_HEIGHT + slot as f64 * ROW_HEIGHT);
+    }
+    let slots = view.row_slots.as_deref().unwrap_or(&[]);
+    for (i, row) in rows.iter().enumerate() {
+        let slot = slots.get(i).copied().unwrap_or(i as f64);
+        if slot + 1.0 > fits as f64 + 0.01 {
+            continue;
+        }
+        let y = r.y + HEADER_HEIGHT + slot * ROW_HEIGHT + ROW_HEIGHT / 2.0 + 5.0;
+        for (c, _) in columns.iter().enumerate() {
+            let value = fit(&cell_text(row.get(c)), col_w - 2.0 * pad, 13.0);
+            let weight = if c == 0 { 600 } else { 400 };
+            if numeric[c] {
+                text_end(
+                    svg,
+                    r.x + col_w * (c + 1) as f64 - pad,
+                    y,
+                    13.0,
+                    weight,
+                    &t.text,
+                    &value,
+                );
+            } else {
+                text(
+                    svg,
+                    r.x + col_w * c as f64 + pad,
+                    y,
+                    13.0,
+                    weight,
+                    &t.text,
+                    &value,
+                );
+            }
+        }
     }
 }
 
@@ -591,6 +715,7 @@ fn paint_node(
                 &label,
             );
         }
+        Kind::Table => paint_table(svg, node, view, r, t),
         Kind::Divider => {
             let _ = write!(
                 svg,
