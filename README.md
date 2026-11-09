@@ -87,6 +87,35 @@ Load it with `Document::from_json(text)`, and patches with `Patch::from_json`
 and `doc.apply(patch)`. See [examples/ops-dashboard.wui.json](examples/ops-dashboard.wui.json)
 and [its patch](examples/ops-dashboard.patch.json) for the dashboard above.
 
+## Generate it with a model
+
+The catalog can describe itself. `catalog.prompt()` is a short guide (under
+3 KB) to put in a system prompt, and `catalog.json_schema()` is a JSON Schema
+for whole documents that you can hand to any structured-output API, so the
+model can only produce documents of the right shape.
+
+```rust
+use weaver_genui::prelude::*;
+
+let catalog = Catalog::desktop();
+let guide: String = catalog.prompt();
+assert!(guide.contains("- button (leaf): label*, icon, variant (primary|secondary|danger)."));
+
+let schema: String = catalog.json_schema().to_string();
+assert!(schema.contains("\"$schema\":\"https://json-schema.org/draft/2020-12/schema\""));
+
+// Whatever comes back, validate before you show it.
+let reply = r#"{"version":"1.0","document_id":"m","revision":1,
+  "root":{"id":"t","type":"header","props":{"title":"Hello"}}}"#;
+let doc = Document::from_json_with(reply, catalog)?;
+doc.validate()?;
+# Ok::<(), weaver_genui::Error>(())
+```
+
+Custom components show up in both, and the legacy `watch_*` names stay
+valid but are left out so models learn the current ones. Print them with
+`cargo run --example schema` (add `-- --json` for the schema).
+
 ## Live data
 
 You register the sources; documents only name them. That keeps device,

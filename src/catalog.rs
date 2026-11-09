@@ -99,6 +99,7 @@ pub struct Component {
     kind: Kind,
     children_allowed: bool,
     required_props: Vec<Cow<'static, str>>,
+    legacy: bool,
 }
 
 impl Component {
@@ -109,6 +110,7 @@ impl Component {
             kind: Kind::Unknown,
             children_allowed: true,
             required_props: Vec::new(),
+            legacy: false,
         }
     }
 
@@ -135,6 +137,19 @@ impl Component {
         self.required_props
             .extend(props.into_iter().map(Into::into));
         self
+    }
+
+    /// Keep accepting the type in documents, but leave it out of
+    /// [`Catalog::json_schema`] and [`Catalog::prompt`] so generators use
+    /// the current name instead.
+    pub fn legacy(mut self) -> Self {
+        self.legacy = true;
+        self
+    }
+
+    /// Whether the type is a legacy alias (see [`Component::legacy`]).
+    pub fn is_legacy(&self) -> bool {
+        self.legacy
     }
 
     /// The type name documents use.
@@ -288,7 +303,12 @@ impl Catalog {
                 } else {
                     Component::leaf(type_id)
                 };
-                base.kind(kind).requires(required.iter().copied())
+                let component = base.kind(kind).requires(required.iter().copied());
+                if type_id.starts_with("watch_") {
+                    component.legacy()
+                } else {
+                    component
+                }
             })
             .collect();
         Catalog {

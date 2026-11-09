@@ -12,6 +12,12 @@ export type Theme = "dark" | "light";
 /** Load the WebAssembly module. In Node, pass the bytes of `weaver_genui_bg.wasm`. */
 export function init(input?: Uint8Array | ArrayBuffer | URL | string): Promise<void>;
 
+export interface CatalogOptions { catalog?: "standard" | "desktop" }
+/** A JSON Schema (draft 2020-12) for documents, for structured-output APIs. */
+export function catalogSchema(options?: CatalogOptions): { [key: string]: Json };
+/** A short guide to the components, to put in a model's system prompt. */
+export function catalogPrompt(options?: CatalogOptions): string;
+
 export class Document {
   /** Parse a document from JSON text or a plain object. */
   static fromJson(source: string | object, options?: { catalog?: "standard" | "desktop" }): Document;

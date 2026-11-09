@@ -22,6 +22,19 @@ export async function init(input) {
   await initWasm(input === undefined ? undefined : { module_or_path: input });
 }
 
+/**
+ * A JSON Schema for documents, for structured-output APIs. Pass
+ * `{ catalog: "desktop" }` for the larger limits.
+ */
+export function catalogSchema({ catalog = "standard" } = {}) {
+  return JSON.parse(wasm.catalogSchema(catalog));
+}
+
+/** A short guide to the components, to put in a model's system prompt. */
+export function catalogPrompt({ catalog = "standard" } = {}) {
+  return wasm.catalogPrompt(catalog);
+}
+
 /** A validated UI document. */
 export class Document {
   /** @internal */

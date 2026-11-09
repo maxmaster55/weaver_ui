@@ -74,6 +74,17 @@ const scene = new Scene(760, 480).show(doc);
 while (scene.advance(1 / 30)) frames.push(scene.svg());
 ```
 
+## Ask a model for a document
+
+```js
+import { catalogPrompt, catalogSchema, Document } from "weaver-genui";
+
+const system = "You design dashboards.\n\n" + catalogPrompt();
+const schema = catalogSchema(); // JSON Schema for structured output
+const reply = await callYourModel({ system, schema, prompt: "CPU and memory for host eu-1" });
+const doc = Document.fromJson(reply); // throws if it is not a valid document
+```
+
 ## API
 
 | | |
@@ -88,5 +99,6 @@ while (scene.advance(1 / 30)) frames.push(scene.svg());
 | `new Renderer(w, h, { theme })` / `.render(doc, signals?)` | One SVG string. |
 | `new Scene(w, h, { theme, reducedMotion })` | `.show(doc, signals?)`, `.advance(dt)`, `.settle()`, `.svg()`. |
 | `mount(element, doc, options)` | All of the above, wired to the DOM. |
+| `catalogPrompt({ catalog })` / `catalogSchema({ catalog })` | Describe the components to a model: a prompt guide and a JSON Schema. |
 
 The `.wasm` file is about 1.5 MB (most of it is the 4,400 icons).

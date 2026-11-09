@@ -61,6 +61,7 @@ mod patch;
 #[cfg(feature = "svg")]
 pub mod render;
 pub mod round;
+pub mod schema;
 mod signals;
 mod validate;
 

@@ -28,6 +28,26 @@ fn theme(name: &str) -> render::Theme {
     }
 }
 
+/// The catalog a JS caller names: `"desktop"` or the standard one.
+fn catalog_named(name: Option<String>) -> Catalog {
+    match name.as_deref() {
+        Some("desktop") => Catalog::desktop(),
+        _ => Catalog::standard(),
+    }
+}
+
+/// A JSON Schema (draft 2020-12) for documents of the named catalog, as text.
+#[wasm_bindgen(js_name = catalogSchema)]
+pub fn catalog_schema(catalog: Option<String>) -> String {
+    catalog_named(catalog).json_schema().to_string()
+}
+
+/// A short guide to the named catalog, for a model's system prompt.
+#[wasm_bindgen(js_name = catalogPrompt)]
+pub fn catalog_prompt(catalog: Option<String>) -> String {
+    catalog_named(catalog).prompt()
+}
+
 /// A validated UI document.
 #[wasm_bindgen]
 pub struct Document {
@@ -40,11 +60,8 @@ impl Document {
     /// `"desktop"` (deeper trees, more nodes).
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(json: &str, catalog: Option<String>) -> Result<Document, JsError> {
-        let catalog = match catalog.as_deref() {
-            Some("desktop") => Catalog::desktop(),
-            _ => Catalog::standard(),
-        };
-        let inner = weaver_genui::Document::from_json_with(json, catalog).map_err(js_err)?;
+        let inner =
+            weaver_genui::Document::from_json_with(json, catalog_named(catalog)).map_err(js_err)?;
         inner.validate().map_err(js_err)?;
         Ok(Document { inner })
     }

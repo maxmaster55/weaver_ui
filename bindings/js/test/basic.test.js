@@ -1,7 +1,7 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { init, Document, Signals, Renderer, Scene } from "../pkg/js/index.js";
+import { init, Document, Signals, Renderer, Scene, catalogSchema, catalogPrompt } from "../pkg/js/index.js";
 
 before(async () => {
   await init(readFileSync(new URL("../pkg/wasm/weaver_genui_bg.wasm", import.meta.url)));
@@ -60,4 +60,12 @@ test("renders with live values and animates", () => {
   while (scene.advance(1 / 60) && frames < 600) frames++;
   assert.ok(frames > 5 && frames < 600);
   assert.match(scene.svg(), /Restart/);
+});
+
+test("the catalog is described for models", () => {
+  const schema = catalogSchema({ catalog: "desktop" });
+  assert.equal(schema.title, "weaver-genui document");
+  const types = schema.$defs.node.oneOf.map((n) => n.properties.type.const);
+  assert.ok(types.includes("chart") && !types.some((t) => t.startsWith("watch_")));
+  assert.match(catalogPrompt(), /- header \(leaf\): title\*/);
 });

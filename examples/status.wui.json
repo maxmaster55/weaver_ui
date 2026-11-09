@@ -4,17 +4,17 @@
   "revision": 1,
   "root": {
     "id": "page",
-    "type": "watch_page",
+    "type": "page",
     "props": {},
     "children": [
       {
         "id": "heading",
-        "type": "watch_header",
+        "type": "header",
         "props": { "title": "DEVICE STATUS", "status_label": "LIVE" }
       },
       {
         "id": "load",
-        "type": "watch_value",
+        "type": "value",
         "props": { "label": "LOAD" },
         "bind": { "value": "host.load" }
       }

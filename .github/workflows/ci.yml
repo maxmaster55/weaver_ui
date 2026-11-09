@@ -10,6 +10,11 @@ jobs:
       - run: cargo test
       - run: cargo test --all-features
       - run: cargo clippy --all-features --all-targets -- -D warnings
+      - name: Examples validate against the exported JSON Schema
+        run: |
+          pip install jsonschema
+          cargo run -q --example schema -- --json > schema.json
+          python3 scripts/check-schema.py schema.json examples/*.wui.json
   js:
     runs-on: ubuntu-latest
     steps:
