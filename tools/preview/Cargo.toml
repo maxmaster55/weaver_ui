@@ -1,8 +1,0 @@
-[package]
-name = "weaver-genui-preview"
-version = "0.1.0"
-edition = "2021"
-
-[dependencies]
-weaver-genui = { path = "../.." }
-weaver-motion = { git = "https://github.com/maxmaster55/weave-motion", package = "weave-core" }

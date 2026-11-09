@@ -3,5 +3,37 @@
 version = 4
 
 [[package]]
+name = "weave-core"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weave-motion#d1e79e50fa7af3a796a7cc5e85b856b5522ba906"
+
+[[package]]
+name = "weaver-charts"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weaver-charts#fd1d6d2a1db96871fd461562829495a7693a60a2"
+dependencies = [
+ "weave-core",
+]
+
+[[package]]
 name = "weaver-genui"
 version = "0.2.0"
+dependencies = [
+ "weave-core",
+ "weaver-charts",
+ "weaver-icons",
+ "weaver-layout",
+]
+
+[[package]]
+name = "weaver-icons"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weaver-icons#3e0c53c90c08d721da0af8852e259225c05fa1f3"
+
+[[package]]
+name = "weaver-layout"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weaver-layout#93fd855ddf5164b1a1f0dd65532677ba97866e93"
+dependencies = [
+ "weave-core",
+]

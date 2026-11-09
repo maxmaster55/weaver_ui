@@ -33,8 +33,15 @@
 //! # Ok::<(), weaver_genui::Error>(())
 //! ```
 //!
-//! The crate has no dependencies and does not draw pixels. Renderers map
-//! component kinds to their own visuals; see the README for adapters.
+//! By default the crate has no dependencies and draws nothing: renderers map
+//! component kinds to their own visuals. Optional features add more:
+//!
+//! - `layout`: [`Document::layout`] computes a rectangle for every node
+//!   (flexbox and grid, via `weaver-layout`).
+//! - `svg`: `render::SvgRenderer` draws a document to SVG with charts
+//!   (`weaver-charts`) and icons (`weaver-icons`).
+//! - `motion`: `render::Scene` animates a document with springs as it
+//!   appears, reflows and changes.
 //!
 //! Everything is *bounded on purpose*: the catalog is closed, documents have
 //! depth and node budgets ([`Limits`]), patches are atomic, and a source that
@@ -47,8 +54,12 @@ mod document;
 mod error;
 mod interact;
 mod json;
+#[cfg(feature = "layout")]
+pub mod layout;
 mod node;
 mod patch;
+#[cfg(feature = "svg")]
+pub mod render;
 pub mod round;
 mod signals;
 mod validate;
@@ -165,3 +176,8 @@ mod tests {
         assert_eq!(history.series("sample"), vec![12.5, 12.5]);
     }
 }
+
+/// The README's examples, compiled as doctests.
+#[cfg(all(doctest, feature = "svg", feature = "motion"))]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

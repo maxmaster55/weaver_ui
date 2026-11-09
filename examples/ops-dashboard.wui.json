@@ -1,0 +1,40 @@
+{
+  "version": "1.0",
+  "document_id": "ops",
+  "revision": 1,
+  "root": {
+    "id": "page", "type": "page", "props": { "gap": 14, "padding": 22 },
+    "children": [
+      { "id": "heading", "type": "header",
+        "props": { "title": "Production", "subtitle": "eu-west · 3 services", "icon": "activity", "status_label": "HEALTHY" } },
+      { "id": "stats", "type": "row", "props": { "height": 76 },
+        "children": [
+          { "id": "requests", "type": "value", "props": { "label": "Requests / min", "value": 8420, "icon": "arrow-up-right", "trend": "+4.8%" } },
+          { "id": "latency", "type": "value", "props": { "label": "p95 latency", "value": 112, "unit": " ms", "icon": "timer" } },
+          { "id": "errors", "type": "value", "props": { "label": "Error rate", "value": 0.4, "unit": "%", "icon": "triangle-alert", "decimals": 1 } }
+        ] },
+      { "id": "body", "type": "row", "props": { "grow": 1 },
+        "children": [
+          { "id": "traffic", "type": "chart",
+            "props": { "title": "Traffic", "chart": "area", "grow": 2,
+                       "labels": ["00", "04", "08", "12", "16", "20", "24"],
+                       "series": [3200, 2800, 5400, 7900, 8400, 7200, 6100] } },
+          { "id": "side", "type": "column", "props": { "gap": 14 },
+            "children": [
+              { "id": "cpu", "type": "arc_meter", "props": { "label": "CPU", "value": 46, "unit": "%", "height": 150 } },
+              { "id": "services", "type": "list", "props": { "grow": 1 },
+                "children": [
+                  { "id": "api", "type": "item", "props": { "title": "api", "subtitle": "4 instances", "icon": "server", "value": "OK" } },
+                  { "id": "db", "type": "item", "props": { "title": "postgres", "subtitle": "primary", "icon": "database", "value": "OK" } }
+                ] }
+            ] }
+        ] },
+      { "id": "actions", "type": "button_group",
+        "children": [
+          { "id": "deploy", "type": "button", "props": { "label": "Deploy", "icon": "rocket" },
+            "actions": [{ "on": "press", "action": { "kind": "invoke_registered_command", "command_id": "deploy" } }] },
+          { "id": "logs", "type": "button", "props": { "label": "Open logs", "icon": "scroll-text", "variant": "secondary" } }
+        ] }
+    ]
+  }
+}

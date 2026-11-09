@@ -1,113 +1,207 @@
-# Weaver UI core
+# weaver-genui
 
-`weaver-genui` is a small, backend-independent Rust library for bounded GenUI
-documents. It parses and validates WUI v1 trees, applies revisioned patches
-atomically, checks registered component types, and maintains typed reactive
-sources with bounded chart history. It has no third-party dependencies and
-does not render pixels or execute action descriptions.
-
-<p align="center">
-  <img src="assets/instrument-home.png" width="260" alt="WUI server monitor rendered in Loom's Instrument appearance">
-  <img src="assets/dot-matrix-home.png" width="260" alt="The same WUI server monitor rendered in Loom's Dot Matrix appearance">
-</p>
-
-<p align="center"><em>One document, two Loom renderer appearances. These are captures from Loom's native host adapter; this crate supplies the validated document and reactive data model, not the watch renderer.</em></p>
+**Generated UI for Rust.** Describe an interface as a small JSON (or Rust)
+document, let a program, a server or an LLM change it with safe patches, bind
+it to live data, and draw it anywhere: with your own renderer, or with the
+built-in animated SVG renderer.
 
 <p align="center">
-  <img src="assets/instrument-patched.png" width="260" alt="Patched WUI server monitor showing a proposed restart action">
+  <img src="assets/build.gif" width="640" alt="An operations dashboard building itself node by node with spring motion">
 </p>
-
-<p align="center"><em>The local example patch updates the heading and adds a proposed action. Its command is intentionally unconnected in the preview.</em></p>
+<p align="center"><em>The document below, drawn by the built-in renderer as it appears.</em></p>
 
 <p align="center">
-  <img src="assets/desktop-construction.gif" width="640" alt="Desktop operations dashboard assembling from parsed WUI nodes with spring motion sampled from Weave">
+  <img src="assets/patch.gif" width="640" alt="The same dashboard reflowing when a patch adds a service and a button, then reverting">
 </p>
-<p align="center"><em>Construction: the preview adapter parses the WUI document below, then reveals each semantic node using sampled <code>weaver_motion::Animated</code> spring values.</em></p>
+<p align="center"><em>A patch arrives: numbers glide, the chart morphs, a new list item and button slide in, then it reverts.</em></p>
 
-<p align="center">
-  <img src="assets/desktop-patch.gif" width="640" alt="Desktop operations dashboard responding to an applied WUI patch with spring motion sampled from Weave">
-</p>
-<p align="center"><em>Patch: the adapter parses and atomically applies the revision-1 patch before rendering the changed title, metrics, service detail, and their Weaver-driven transition.</em></p>
+- **Documents** are trees of nodes from a closed catalog (`header`, `value`,
+  `chart`, `slider`, `list`, ...). They validate against limits on depth and
+  size, so generated input can't run away.
+- **Patches** are revisioned and atomic: a patch fully applies and validates,
+  or the document is left untouched.
+- **Signals** bind props to live data you supply; a source that can't be read
+  shows as offline instead of a made-up value.
+- **Interaction**: toggles, sliders and choices update locally; buttons hand
+  you a command to run with your own permissions.
+- **Optional rendering**: layout, charts, icons and spring animation, each
+  behind a cargo feature. The core has no dependencies.
 
-These are reproducible desktop previews, not captures from a shipped desktop runtime. The renderer is a small SVG preview adapter over real `weaver-genui` parsing, validation, and patch application; its dashboard chrome and traffic chart are illustrative renderer elements. Motion is driven by `weaver_motion::Animated` samples from the adjacent `weaver-motion` checkout. The library itself remains renderer-independent.
+## Install
 
-## Parse, validate, and patch
+```toml
+[dependencies]
+weaver-genui = { git = "https://github.com/maxmaster55/weaver_ui" }
+# or, with the built-in renderer and animation:
+weaver-genui = { git = "https://github.com/maxmaster55/weaver_ui", features = ["svg", "motion"] }
+```
+
+| Feature | Adds | Uses |
+| --- | --- | --- |
+| *(none)* | Documents, patches, signals, interaction | nothing |
+| `layout` | `Document::layout(w, h)`: a rectangle per node | [weaver-layout](https://github.com/maxmaster55/weaver-layout) |
+| `svg` | `render::SvgRenderer`: draw a document to SVG | + [weaver-charts](https://github.com/maxmaster55/weaver-charts), [weaver-icons](https://github.com/maxmaster55/weaver-icons) |
+| `motion` | `render::Scene`: animated frames | + [weave-motion](https://github.com/maxmaster55/weave-motion) |
+
+## A document in 20 lines
 
 ```rust
-use weaver_genui::{document_json, parse_document, parse_patch};
+use weaver_genui::prelude::*;
 
-let source = include_str!("examples/status.wui.json");
-let mut document = parse_document(source)?;
-document.validate()?;
+let mut doc = Document::new(
+    "server",
+    Node::new("page", "page")
+        .child(Node::new("title", "header").prop("title", "Server"))
+        .child(Node::new("cpu", "value").prop("label", "CPU").bind("value", "host.cpu"))
+        .child(Node::new("restart", "button")
+            .prop("label", "Restart")
+            .on_press(Action::command("service.restart"))),
+);
+doc.validate()?;
 
-let patch = parse_patch(r#"{
-  "document_id":"status-card",
-  "base_revision":1,
-  "transaction_id":"rename",
-  "operations":[{
-    "op":"set_property",
-    "node_id":"heading",
-    "path":"/props/title",
-    "value":"DEVICE STATUS"
-  }]
-}"#)?;
-document.apply_patch(&patch)?;
-let saved_snapshot = document_json(&document);
-# Ok::<(), weaver_genui::WuiError>(())
+// Change it with a patch. Patches are atomic and revisioned.
+doc.apply(doc.patch("rename").set("title", "title", "Server (eu-1)"))?;
+assert_eq!(doc.node("title").unwrap().str_prop("title"), Some("Server (eu-1)"));
+
+// A press gives you the command; you decide whether to run it.
+match doc.press("restart")? {
+    Activation::Command { command_id, .. } => assert_eq!(command_id, "service.restart"),
+    _ => unreachable!(),
+}
+# Ok::<(), weaver_genui::Error>(())
 ```
 
-A patch is applied to a clone and committed only after the resulting document
-validates. Stale revisions, unknown components, duplicate ids, excess depth,
-and invalid local values leave the original document unchanged.
+The same document as JSON, which is what a server or a model would send:
 
-## Add typed reactive sources
+```json
+{
+  "version": "1.0", "document_id": "server", "revision": 1,
+  "root": { "id": "page", "type": "page", "children": [
+    { "id": "title", "type": "header", "props": { "title": "Server" } },
+    { "id": "cpu", "type": "value", "props": { "label": "CPU" }, "bind": { "value": "host.cpu" } }
+  ] }
+}
+```
 
-Source readers are supplied by the embedding application. This keeps device,
-network, and application state out of the UI schema:
+Load it with `Document::from_json(text)`, and patches with `Patch::from_json`
+and `doc.apply(patch)`. See [examples/ops-dashboard.wui.json](examples/ops-dashboard.wui.json)
+and [its patch](examples/ops-dashboard.patch.json) for the dashboard above.
+
+## Live data
+
+You register the sources; documents only name them. That keeps device,
+network and app state out of anything a model can write.
 
 ```rust
-use weaver_genui::{DataQuality, ReactiveState, SignalType, SignalValue};
+use weaver_genui::prelude::*;
 
-#[derive(Default)]
-struct HostState { load_percent: f64 }
+struct Host { cpu: f64 }
 
-let mut reactive = ReactiveState::<HostState>::default();
-reactive.register("host.load", SignalType::Number, |host| {
-    SignalValue::live(host.load_percent)
-});
-let host = HostState { load_percent: 37.0 };
-let reading = reactive.registry.resolve("host.load", &host);
-assert_eq!(reading.quality, DataQuality::Live);
+let doc = Document::new(
+    "d",
+    Node::new("cpu", "value").prop("label", "CPU").bind("value", "host.cpu"),
+);
+let mut signals = Signals::<Host>::new();
+signals.number("host.cpu", |host| host.cpu);
+
+let reading = signals.read_bound(doc.node("cpu").unwrap(), "value", &Host { cpu: 41.0 });
+assert_eq!(reading.unwrap().text, "41");
 ```
 
-Call `sample_document(&document, &host, now_ms)` as part of the embedding
-runtime's update cadence. It rebuilds subscriptions from the document and
-samples numeric signals no more often than once per second, retaining at most
-60 values per source. Unavailable sources resolve to `Offline`; adapters choose
-how each quality is presented.
+`signals.tick(&doc, &context, now_ms)` samples bound numbers about once a
+second and keeps a short history for sparklines and charts.
 
-## Regenerate the desktop previews
+## Draw it
 
-The GIF generator uses this crate's parser and patch API plus `weaver_motion` from the sibling `weaver-motion` checkout. From this repository root, with Rust and ImageMagick (`convert`) available:
+With the `svg` feature, one call gives you an SVG string. Layout is flexbox
+and grid: `row` lays children out side by side, other containers stack them,
+and props like `width`, `height`, `grow`, `gap`, `padding`, `align`,
+`justify`, `columns` and `span` override the defaults on any node.
+
+```rust
+use weaver_genui::prelude::*;
+use weaver_genui::render::{SvgRenderer, Theme};
+
+let doc = Document::new(
+    "d",
+    Node::new("page", "page")
+        .child(Node::new("title", "header").prop("title", "Hello").prop("icon", "sparkles"))
+        .child(Node::new("load", "arc_meter").prop("label", "Load").prop("value", 64)),
+);
+let svg = SvgRenderer::new(400.0, 300.0).theme(Theme::dark()).render(&doc);
+assert!(svg.starts_with("<svg"));
+```
+
+Add `motion` and use a `Scene` to animate. Call `show` whenever the document
+changes, and `advance` once per frame:
+
+```rust
+use weaver_genui::prelude::*;
+use weaver_genui::render::{Scene, SvgRenderer};
+
+let doc = Document::new("d", Node::new("v", "value").prop("label", "Users").prop("value", 10));
+let mut scene = Scene::new(SvgRenderer::new(300.0, 120.0));
+scene.show(&doc);
+while scene.advance(1.0 / 60.0) {
+    let _frame: String = scene.svg(); // hand it to your window, file or browser
+}
+```
+
+Nodes fade and slide in with a stagger, moved nodes spring to their new
+rectangles, numbers count to their new value and chart series morph.
+`scene.set_reduced_motion(true)` skips straight to the end.
+
+<p align="center">
+  <img src="assets/light.png" width="560" alt="The patched dashboard in the light theme">
+</p>
+<p align="center"><em><code>Theme::light()</code>. Every colour, the radius and the font are fields you can change.</em></p>
+
+Prefer your own renderer? Use `doc.layout(w, h)` for rectangles and match on
+`doc.kind_of(node)`: every catalog entry maps to one of a fixed set of `Kind`s.
+
+## Components
+
+| Group | Types |
+| --- | --- |
+| Layout | `page`, `column`, `row`, `panel` / `card`, `list`, `button_group`, `quick_actions` |
+| Content | `header`, `text`, `label`, `value`, `status`, `badge`, `icon`, `divider`, `code`, `terminal` |
+| Data | `chart` (line, area, bar, donut), `sparkline`, `meter`, `arc_meter`, `progress` |
+| Input | `button`, `toggle`, `slider`, `choice`, `stepper`, `tabs`, `item` |
+| Feedback | `toast`, `loading`, `empty`, `error` |
+
+Icons are any of the 4,400+ names in [weaver-icons](https://github.com/maxmaster55/weaver-icons).
+Need your own types? Extend a catalog:
+
+```rust
+use weaver_genui::{Catalog, Component, Kind};
+
+let catalog = Catalog::standard()
+    .with(Component::leaf("rating").requires(["stars"]))
+    .with(Component::leaf("switch").kind(Kind::Toggle));
+assert!(catalog.get("rating").is_some());
+```
+
+`Catalog::standard()` uses compact limits (depth 6, 80 nodes) that suit small
+screens and model output; `Catalog::desktop()` allows depth 16 and 2,000 nodes.
+The older `watch_*` type names are still accepted.
+
+## Regenerate the GIFs
 
 ```sh
-cargo run --manifest-path tools/preview/Cargo.toml
+cargo run --example dashboard --features svg,motion -- /tmp/frames
+convert -delay 3 -loop 0 /tmp/frames/build-*.svg -layers Optimize assets/build.gif
+convert -delay 3 -loop 0 /tmp/frames/patch-*.svg -layers Optimize assets/patch.gif
 ```
 
-It writes `assets/desktop-construction.gif` and `assets/desktop-patch.gif`. The Rust renderer reads the example WUI files, validates the initial tree, applies the real revisioned patch, and renders SVG frames from those trees. Each frame samples spring values from Weaver; ImageMagick only rasterizes and encodes the sampled frames. The standalone library and its `cargo test` do not require either the sibling checkout or ImageMagick.
+ImageMagick needs `rsvg-convert` (librsvg) to read SVG.
 
-## Build and test
+## Test
 
 ```sh
-cargo test
+cargo test                # core, no dependencies
+cargo test --all-features # with layout, rendering and motion
 ```
 
-The crate is standalone and has no dependency on the neighboring Weave Engine
-checkout. Loom vendors the same crate source under `runtime/vendor/weaver-ui`
-so the OS workspace builds without a sibling checkout; keep that vendored copy
-in sync when updating the standalone component.
+## License
 
-The included component catalog is the WUI v1 circular-display profile
-(`column`, `row`, `watch_*`). A renderer maps those stable semantic types to its
-own visuals and input model. Registered command actions are data descriptors;
-the host must map them to a fixed local handler and apply its own permissions.
+MIT.
