@@ -1,0 +1,20 @@
+{
+  "name": "weaver-genui",
+  "version": "0.2.0",
+  "description": "Generated UI documents with atomic patches, live values and an animated SVG renderer (WebAssembly)",
+  "license": "MIT",
+  "type": "module",
+  "main": "pkg/js/index.js",
+  "types": "pkg/js/index.d.ts",
+  "exports": {
+    ".": { "types": "./pkg/js/index.d.ts", "default": "./pkg/js/index.js" },
+    "./wasm": "./pkg/wasm/weaver_genui_bg.wasm"
+  },
+  "files": ["pkg"],
+  "scripts": {
+    "build": "sh build.sh",
+    "test": "node --test test/*.test.js"
+  },
+  "repository": { "type": "git", "url": "https://github.com/maxmaster55/weaver_ui", "directory": "bindings/js" },
+  "keywords": ["ui", "generative-ui", "svg", "dashboard", "wasm", "animation"]
+}

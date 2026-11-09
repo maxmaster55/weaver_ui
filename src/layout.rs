@@ -38,7 +38,7 @@ use std::collections::BTreeMap;
 use weaver_layout::{Align, Insets, Justify, LayoutTree, Length, NodeId, Style};
 pub use weaver_layout::{Rect, Size};
 
-use crate::{Document, Json, Kind, Node};
+use crate::{Activation, Document, HitRegion, Json, Kind, Node, Result};
 
 /// Node rectangles by node id.
 pub type DocumentLayout = BTreeMap<String, Rect>;
@@ -54,6 +54,84 @@ impl Document {
             .map(|(id, node)| (id, computed[node]))
             .collect()
     }
+}
+
+impl Document {
+    /// The innermost node whose rectangle contains `(x, y)`.
+    pub fn node_at(&self, layout: &DocumentLayout, x: f64, y: f64) -> Option<&Node> {
+        self.path_at(layout, x, y).pop()
+    }
+
+    /// Press whatever control is under `(x, y)`, as a click or tap would:
+    /// buttons return their command, toggles flip, and tabs, choices,
+    /// steppers and sliders pick the value under the point.
+    ///
+    /// ```
+    /// use weaver_genui::prelude::*;
+    ///
+    /// let mut doc = Document::new(
+    ///     "d",
+    ///     Node::new("page", "page").child(Node::new("wifi", "toggle").prop("value", false)),
+    /// );
+    /// let layout = doc.layout(300.0, 200.0);
+    /// let r = layout["wifi"];
+    /// doc.press_at(&layout, r.x + 5.0, r.y + 5.0)?;
+    /// assert_eq!(doc.node("wifi").unwrap().get("value"), Some(&Json::Bool(true)));
+    /// # Ok::<(), weaver_genui::Error>(())
+    /// ```
+    pub fn press_at(&mut self, layout: &DocumentLayout, x: f64, y: f64) -> Result<Activation> {
+        let target = self
+            .path_at(layout, x, y)
+            .into_iter()
+            .rev()
+            .find(|node| is_interactive(self, node))
+            .map(|node| node.id.clone());
+        let Some(id) = target else {
+            return Ok(Activation::None);
+        };
+        let r = layout[&id];
+        let region = HitRegion {
+            node_id: id.clone(),
+            type_id: self
+                .node(&id)
+                .map(|n| n.type_id.clone())
+                .unwrap_or_default(),
+            x: r.x.round() as i32,
+            y: r.y.round() as i32,
+            width: r.width.round() as i32,
+            height: r.height.round() as i32,
+        };
+        self.activate(&id, x.round() as i32, &region)
+    }
+
+    fn path_at(&self, layout: &DocumentLayout, x: f64, y: f64) -> Vec<&Node> {
+        let mut path = Vec::new();
+        let mut current = Some(&self.root);
+        while let Some(node) = current {
+            if !layout.get(&node.id).is_some_and(|r| contains(r, x, y)) {
+                break;
+            }
+            path.push(node);
+            current = node
+                .children
+                .iter()
+                .rev()
+                .find(|c| layout.get(&c.id).is_some_and(|r| contains(r, x, y)));
+        }
+        path
+    }
+}
+
+fn contains(r: &Rect, x: f64, y: f64) -> bool {
+    x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height
+}
+
+fn is_interactive(doc: &Document, node: &Node) -> bool {
+    node.actions.is_some()
+        || matches!(
+            doc.kind_of(node),
+            Kind::Action | Kind::Toggle | Kind::Tabs | Kind::Choice | Kind::Stepper | Kind::Slider
+        )
 }
 
 fn build(

@@ -138,7 +138,8 @@ impl Node {
         self.children.iter_mut().find_map(|c| c.find_mut(id))
     }
 
-    pub(crate) fn to_json(&self) -> Json {
+    /// The node as a JSON value, in the WUI document format.
+    pub fn to_json(&self) -> Json {
         let mut fields = vec![
             ("id".into(), Json::Str(self.id.clone())),
             ("type".into(), Json::Str(self.type_id.clone())),

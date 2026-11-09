@@ -1,0 +1,63 @@
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { init, Document, Signals, Renderer, Scene } from "../pkg/js/index.js";
+
+before(async () => {
+  await init(readFileSync(new URL("../pkg/wasm/weaver_genui_bg.wasm", import.meta.url)));
+});
+
+const source = {
+  version: "1.0",
+  document_id: "d",
+  revision: 1,
+  root: {
+    id: "page", type: "page",
+    children: [
+      { id: "title", type: "header", props: { title: "Server" } },
+      { id: "cpu", type: "value", props: { label: "CPU" }, bind: { value: "host.cpu" } },
+      { id: "wifi", type: "toggle", props: { value: false } },
+      { id: "restart", type: "button", props: { label: "Restart" },
+        actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "restart" } }] },
+    ],
+  },
+};
+
+test("documents parse, patch and round-trip", () => {
+  const doc = Document.fromJson(source);
+  doc.apply({
+    document_id: "d", base_revision: 1, transaction_id: "t",
+    operations: [{ op: "set_property", node_id: "title", path: "/props/title", value: "Edge" }],
+  });
+  assert.equal(doc.node("title").props.title, "Edge");
+  assert.equal(doc.revision, 2);
+  assert.equal(doc.toJson().root.children.length, 4);
+});
+
+test("bad patches throw and change nothing", () => {
+  const doc = Document.fromJson(source);
+  assert.throws(() => doc.set("missing", "title", "x"));
+  assert.equal(doc.revision, 1);
+});
+
+test("presses return commands and flip toggles", () => {
+  const doc = Document.fromJson(source);
+  assert.deepEqual(doc.press("restart"), { type: "command", command: "restart", args: null });
+  const layout = doc.layout(400, 300);
+  const r = layout.wifi;
+  assert.equal(doc.press({ x: r.x + 2, y: r.y + 2 }, { width: 400, height: 300 }).type, "changed");
+  assert.equal(doc.node("wifi").props.value, true);
+});
+
+test("renders with live values and animates", () => {
+  const doc = Document.fromJson(source);
+  const signals = new Signals({ "host.cpu": 42 });
+  const svg = new Renderer(400, 300, { theme: "light" }).render(doc, signals);
+  assert.match(svg, /^<svg/);
+  assert.match(svg, />42</);
+  const scene = new Scene(400, 300).show(doc, signals);
+  let frames = 0;
+  while (scene.advance(1 / 60) && frames < 600) frames++;
+  assert.ok(frames > 5 && frames < 600);
+  assert.match(scene.svg(), /Restart/);
+});

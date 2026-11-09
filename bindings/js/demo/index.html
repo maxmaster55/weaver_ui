@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>weaver-genui demo</title>
+  <style>
+    body { margin: 0; background: #0b0e14; color: #e6e9f0; font: 14px system-ui, sans-serif; }
+    main { max-width: 800px; margin: 24px auto; padding: 0 16px; }
+    #app { width: 760px; height: 480px; max-width: 100%; }
+    #app > svg { width: 100%; height: auto; display: block; }
+    button { font: inherit; padding: 6px 12px; margin-right: 8px; }
+    #log { color: #8b93a7; margin-top: 8px; min-height: 1.4em; }
+  </style>
+</head>
+<body>
+<main>
+  <p>
+    <button id="patch">Apply patch</button>
+    <button id="revert">Revert</button>
+  </p>
+  <div id="app"></div>
+  <div id="log">Click a button in the dashboard.</div>
+</main>
+<script type="module">
+  // Serve the repository root (for example `python3 -m http.server`) after
+  // `sh bindings/js/build.sh`, then open /bindings/js/demo/.
+  import { init, Document, mount } from "../pkg/js/index.js";
+
+  await init();
+  const source = await (await fetch("../../../examples/ops-dashboard.wui.json")).text();
+  const patch = await (await fetch("../../../examples/ops-dashboard.patch.json")).text();
+  const log = document.querySelector("#log");
+  let doc = Document.fromJson(source, { catalog: "desktop" });
+
+  const view = mount(document.querySelector("#app"), doc, {
+    width: 760,
+    height: 480,
+    onCommand: ({ command }) => (log.textContent = `Command: ${command}`),
+  });
+  document.querySelector("#patch").onclick = () => {
+    const next = Document.fromJson(source, { catalog: "desktop" }).apply(patch);
+    view.update((doc = next));
+  };
+  document.querySelector("#revert").onclick = () =>
+    view.update((doc = Document.fromJson(source, { catalog: "desktop" })));
+</script>
+</body>
+</html>

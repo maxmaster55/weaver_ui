@@ -1,0 +1,216 @@
+// weaver-genui for JavaScript: generated UI documents, atomic patches,
+// live values and an animated SVG renderer, compiled from Rust to WebAssembly.
+//
+//   import { init, Document, Scene, mount } from "weaver-genui";
+//   await init();
+//   const doc = Document.fromJson(json);
+//   mount(document.querySelector("#app"), doc, { onCommand: (c) => run(c) });
+
+import initWasm, * as wasm from "../wasm/weaver_genui.js";
+
+const text = (value) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/**
+ * Load the WebAssembly module. Call once before anything else. In a browser
+ * no argument is needed; in Node pass the bytes of `weaver_genui_bg.wasm`.
+ */
+export async function init(input) {
+  if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
+    wasm.initSync({ module: input });
+    return;
+  }
+  await initWasm(input === undefined ? undefined : { module_or_path: input });
+}
+
+/** A validated UI document. */
+export class Document {
+  /** @internal */
+  constructor(raw) {
+    this.raw = raw;
+  }
+
+  /**
+   * Parse a document from JSON text or a plain object.
+   * `catalog: "desktop"` allows deeper trees and more nodes.
+   */
+  static fromJson(source, { catalog = "standard" } = {}) {
+    return new Document(wasm.Document.fromJson(text(source), catalog));
+  }
+
+  /** The document as a plain object. */
+  toJson() {
+    return JSON.parse(this.raw.toJson());
+  }
+
+  /** Bumped by every patch and local change. */
+  get revision() {
+    return this.raw.revision;
+  }
+
+  /** Apply a patch (text or object). Throws and changes nothing if it is invalid. */
+  apply(patch) {
+    this.raw.applyPatch(text(patch));
+    return this;
+  }
+
+  /** Set one prop on one node. */
+  set(nodeId, prop, value) {
+    this.raw.setProp(nodeId, prop, JSON.stringify(value));
+    return this;
+  }
+
+  /** A node as a plain object, or `undefined`. */
+  node(id) {
+    const json = this.raw.node(id);
+    return json === undefined ? undefined : JSON.parse(json);
+  }
+
+  /**
+   * Press a node by id, or whatever control is at `{ x, y }` in a
+   * `{ width, height }` layout. Returns `{ type: "none" | "changed" }` or
+   * `{ type: "command", command, args }` for you to run.
+   */
+  press(target, size) {
+    if (typeof target === "string") return JSON.parse(this.raw.press(target));
+    return JSON.parse(this.raw.pressAt(size.width, size.height, target.x, target.y));
+  }
+
+  /** Set a slider, toggle, choice, tabs or stepper value as a user would. */
+  setValue(nodeId, value) {
+    this.raw.setValue(nodeId, JSON.stringify(value));
+    return this;
+  }
+
+  /** `{ [id]: { x, y, width, height } }` for a `width × height` area. */
+  layout(width, height) {
+    return JSON.parse(this.raw.layout(width, height));
+  }
+}
+
+/** Live values that nodes bind to with `"bind": { "value": "source.id" }`. */
+export class Signals {
+  constructor(values = {}) {
+    this.raw = new wasm.Signals();
+    this.update(values);
+  }
+
+  /** Set one source: a number, string, boolean or array of numbers. */
+  set(id, value) {
+    if (value === undefined || value === null) this.raw.clear(id);
+    else this.raw.set(id, JSON.stringify(value));
+    return this;
+  }
+
+  /** Set several sources from an object. */
+  update(values) {
+    for (const [id, value] of Object.entries(values)) this.set(id, value);
+    return this;
+  }
+
+  /** Record bound numbers into their history (for sparklines and charts). */
+  tick(doc, nowMs = Date.now()) {
+    this.raw.tick(doc.raw, nowMs % 4294967296);
+    return this;
+  }
+}
+
+/** Draws documents to SVG strings. */
+export class Renderer {
+  constructor(width, height, { theme = "dark" } = {}) {
+    this.raw = new wasm.Renderer(width, height, theme);
+  }
+
+  /** The document as an SVG string, reading bound props from `signals`. */
+  render(doc, signals) {
+    return signals ? this.raw.renderLive(doc.raw, signals.raw) : this.raw.render(doc.raw);
+  }
+}
+
+/** An animated rendering. Call `show` on changes and `advance` each frame. */
+export class Scene {
+  constructor(width, height, { theme = "dark", reducedMotion = false } = {}) {
+    this.raw = new wasm.Scene(width, height, theme);
+    this.raw.setReducedMotion(reducedMotion);
+  }
+
+  show(doc, signals) {
+    if (signals) this.raw.showLive(doc.raw, signals.raw);
+    else this.raw.show(doc.raw);
+    return this;
+  }
+
+  /** Step by `dt` seconds; `true` while something is still moving. */
+  advance(dt) {
+    return this.raw.advance(dt);
+  }
+
+  settle() {
+    this.raw.settle();
+    return this;
+  }
+
+  svg() {
+    return this.raw.svg();
+  }
+}
+
+/**
+ * Show a document in a DOM element, animated, and make it clickable.
+ *
+ * Returns a handle: `handle.update(doc?)` redraws after you change the
+ * document or its signals, and `handle.destroy()` stops everything.
+ *
+ * Options: `width`, `height` (default: the element's size), `theme`,
+ * `signals`, `onCommand({ command, args })` for buttons, and
+ * `onChange(doc)` after a local change such as a toggle.
+ */
+export function mount(element, doc, options = {}) {
+  const width = options.width ?? (element.clientWidth || 640);
+  const height = options.height ?? (element.clientHeight || 400);
+  const reducedMotion =
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  const scene = new Scene(width, height, { theme: options.theme, reducedMotion });
+  let current = doc;
+  let frame = 0;
+  let last = 0;
+
+  const draw = (time) => {
+    const dt = last ? Math.min((time - last) / 1000, 0.05) : 1 / 60;
+    last = time;
+    const moving = scene.advance(dt);
+    element.innerHTML = scene.svg();
+    frame = moving ? requestAnimationFrame(draw) : 0;
+  };
+  const update = (next = current) => {
+    current = next;
+    if (options.signals) options.signals.tick(current);
+    scene.show(current, options.signals);
+    if (!frame) {
+      last = 0;
+      frame = requestAnimationFrame(draw);
+    }
+  };
+  const onClick = (event) => {
+    const svg = element.querySelector(":scope > svg");
+    if (!svg) return;
+    const box = svg.getBoundingClientRect();
+    const x = ((event.clientX - box.left) / box.width) * width;
+    const y = ((event.clientY - box.top) / box.height) * height;
+    const result = current.press({ x, y }, { width, height });
+    if (result.type === "command") options.onCommand?.(result);
+    if (result.type === "changed") {
+      options.onChange?.(current);
+      update();
+    }
+  };
+
+  element.addEventListener("click", onClick);
+  update();
+  return {
+    update,
+    destroy() {
+      cancelAnimationFrame(frame);
+      element.removeEventListener("click", onClick);
+    },
+  };
+}

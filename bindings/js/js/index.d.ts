@@ -1,0 +1,65 @@
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+
+export interface Rect { x: number; y: number; width: number; height: number }
+
+export type Activation =
+  | { type: "none" }
+  | { type: "changed" }
+  | { type: "command"; command: string; args: Json };
+
+export type Theme = "dark" | "light";
+
+/** Load the WebAssembly module. In Node, pass the bytes of `weaver_genui_bg.wasm`. */
+export function init(input?: Uint8Array | ArrayBuffer | URL | string): Promise<void>;
+
+export class Document {
+  /** Parse a document from JSON text or a plain object. */
+  static fromJson(source: string | object, options?: { catalog?: "standard" | "desktop" }): Document;
+  toJson(): any;
+  readonly revision: number;
+  /** Apply a patch atomically. Throws and changes nothing if it is invalid. */
+  apply(patch: string | object): this;
+  set(nodeId: string, prop: string, value: Json): this;
+  node(id: string): any | undefined;
+  press(nodeId: string): Activation;
+  press(point: { x: number; y: number }, size: { width: number; height: number }): Activation;
+  setValue(nodeId: string, value: Json): this;
+  layout(width: number, height: number): Record<string, Rect>;
+}
+
+export class Signals {
+  constructor(values?: Record<string, number | string | boolean | number[]>);
+  set(id: string, value: number | string | boolean | number[] | null | undefined): this;
+  update(values: Record<string, number | string | boolean | number[]>): this;
+  tick(doc: Document, nowMs?: number): this;
+}
+
+export class Renderer {
+  constructor(width: number, height: number, options?: { theme?: Theme });
+  render(doc: Document, signals?: Signals): string;
+}
+
+export class Scene {
+  constructor(width: number, height: number, options?: { theme?: Theme; reducedMotion?: boolean });
+  show(doc: Document, signals?: Signals): this;
+  advance(dt: number): boolean;
+  settle(): this;
+  svg(): string;
+}
+
+export interface MountOptions {
+  width?: number;
+  height?: number;
+  theme?: Theme;
+  signals?: Signals;
+  onCommand?: (command: { command: string; args: Json }) => void;
+  onChange?: (doc: Document) => void;
+}
+
+export interface Mounted {
+  update(doc?: Document): void;
+  destroy(): void;
+}
+
+/** Show a document in an element, animated and clickable. */
+export function mount(element: HTMLElement, doc: Document, options?: MountOptions): Mounted;

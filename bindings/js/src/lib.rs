@@ -1,0 +1,289 @@
+//! JavaScript bindings for `weaver-genui`, built with `wasm-bindgen`.
+//!
+//! The JS-facing API lives in `js/index.js`, which wraps these exports and
+//! turns their JSON strings into plain objects. Values cross the boundary
+//! as JSON text so the bindings stay small and need no serde.
+
+use std::collections::BTreeMap;
+
+use wasm_bindgen::prelude::*;
+use weaver_genui::layout::DocumentLayout;
+use weaver_genui::render::{self, SvgRenderer};
+use weaver_genui::{Activation, Catalog, Json, Patch, SignalType, SignalValue};
+
+type Values = BTreeMap<String, Json>;
+
+fn js_err(e: impl std::fmt::Display) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+fn parse(json: &str) -> Result<Json, JsError> {
+    json.parse::<Json>().map_err(js_err)
+}
+
+fn theme(name: &str) -> render::Theme {
+    match name {
+        "light" => render::Theme::light(),
+        _ => render::Theme::dark(),
+    }
+}
+
+/// A validated UI document.
+#[wasm_bindgen]
+pub struct Document {
+    inner: weaver_genui::Document,
+}
+
+#[wasm_bindgen]
+impl Document {
+    /// Parse a WUI JSON document. `catalog` is `"standard"` (default) or
+    /// `"desktop"` (deeper trees, more nodes).
+    #[wasm_bindgen(js_name = fromJson)]
+    pub fn from_json(json: &str, catalog: Option<String>) -> Result<Document, JsError> {
+        let catalog = match catalog.as_deref() {
+            Some("desktop") => Catalog::desktop(),
+            _ => Catalog::standard(),
+        };
+        let inner = weaver_genui::Document::from_json_with(json, catalog).map_err(js_err)?;
+        inner.validate().map_err(js_err)?;
+        Ok(Document { inner })
+    }
+
+    /// The document as JSON text.
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> String {
+        self.inner.to_json()
+    }
+
+    /// The current revision. Every applied patch or local change bumps it.
+    #[wasm_bindgen(getter)]
+    pub fn revision(&self) -> f64 {
+        self.inner.revision as f64
+    }
+
+    /// Apply a JSON patch atomically. Throws, leaving the document as it
+    /// was, if the patch is stale or would make the document invalid.
+    #[wasm_bindgen(js_name = applyPatch)]
+    pub fn apply_patch(&mut self, json: &str) -> Result<(), JsError> {
+        let patch = Patch::from_json(json).map_err(js_err)?;
+        self.inner.apply(patch).map_err(js_err)
+    }
+
+    /// Set one prop on one node (as a JSON value), as a one-step patch.
+    #[wasm_bindgen(js_name = setProp)]
+    pub fn set_prop(&mut self, node_id: &str, prop: &str, value_json: &str) -> Result<(), JsError> {
+        let value = parse(value_json)?;
+        let patch = self.inner.patch("set").set(node_id, prop, value);
+        self.inner.apply(patch).map_err(js_err)
+    }
+
+    /// One node as JSON text, or `undefined`.
+    pub fn node(&self, id: &str) -> Option<String> {
+        self.inner.node(id).map(|n| n.to_json().to_string())
+    }
+
+    /// Press a node by id. Returns the activation as JSON text.
+    pub fn press(&mut self, node_id: &str) -> Result<String, JsError> {
+        self.inner
+            .press(node_id)
+            .map(activation_json)
+            .map_err(js_err)
+    }
+
+    /// Press whatever control is under `(x, y)` in a `width × height`
+    /// layout. Returns the activation as JSON text.
+    #[wasm_bindgen(js_name = pressAt)]
+    pub fn press_at(&mut self, width: f64, height: f64, x: f64, y: f64) -> Result<String, JsError> {
+        let layout = self.inner.layout(width, height);
+        self.inner
+            .press_at(&layout, x, y)
+            .map(activation_json)
+            .map_err(js_err)
+    }
+
+    /// Set a control's value (slider, toggle, choice, ...) as a user would.
+    #[wasm_bindgen(js_name = setValue)]
+    pub fn set_value(&mut self, node_id: &str, value_json: &str) -> Result<(), JsError> {
+        let value = parse(value_json)?;
+        self.inner.set_value(node_id, value).map_err(js_err)
+    }
+
+    /// Node rectangles for a `width × height` area, as JSON text:
+    /// `{ "id": { "x", "y", "width", "height" } }`.
+    pub fn layout(&self, width: f64, height: f64) -> String {
+        layout_json(&self.inner.layout(width, height))
+    }
+}
+
+fn activation_json(a: Activation) -> String {
+    let json = match a {
+        Activation::None => Json::object().with("type", "none"),
+        Activation::Changed => Json::object().with("type", "changed"),
+        Activation::Command { command_id, args } => Json::object()
+            .with("type", "command")
+            .with("command", command_id)
+            .with("args", args.unwrap_or(Json::Null)),
+    };
+    json.to_string()
+}
+
+fn layout_json(layout: &DocumentLayout) -> String {
+    let mut out = Json::object();
+    for (id, r) in layout {
+        out.insert(
+            id,
+            Json::object()
+                .with("x", r.x)
+                .with("y", r.y)
+                .with("width", r.width)
+                .with("height", r.height),
+        );
+    }
+    out.to_string()
+}
+
+/// Live values that documents bind to with `"bind": { "value": "cpu" }`.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct Signals {
+    inner: weaver_genui::Signals<Values>,
+    values: Values,
+}
+
+#[wasm_bindgen]
+impl Signals {
+    /// No sources yet.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Signals {
+        Signals::default()
+    }
+
+    /// Set a source to a JSON value: a number, string, boolean or array of
+    /// numbers. The first value decides the source's type.
+    pub fn set(&mut self, id: &str, value_json: &str) -> Result<(), JsError> {
+        let value = parse(value_json)?;
+        if !self.values.contains_key(id) {
+            let key = id.to_owned();
+            let signal_type = match &value {
+                Json::Num(_) => SignalType::Number,
+                Json::Bool(_) => SignalType::Boolean,
+                Json::Arr(_) => SignalType::Series,
+                _ => SignalType::Text,
+            };
+            self.inner
+                .register(id, signal_type, move |values: &Values| {
+                    read(values.get(&key), signal_type)
+                });
+        }
+        self.values.insert(id.to_owned(), value);
+        Ok(())
+    }
+
+    /// Mark a source offline (shown as such instead of a stale value).
+    pub fn clear(&mut self, id: &str) {
+        self.values.remove(id);
+    }
+
+    /// Sample bound numbers into their history (about once a second).
+    pub fn tick(&mut self, doc: &Document, now_ms: f64) {
+        self.inner.tick(&doc.inner, &self.values, now_ms as u32);
+    }
+}
+
+fn read(value: Option<&Json>, signal_type: SignalType) -> SignalValue {
+    use weaver_genui::DataQuality::Live;
+    match (value, signal_type) {
+        (Some(Json::Num(n)), _) => SignalValue::live(*n),
+        (Some(Json::Bool(b)), _) => SignalValue::boolean(*b, Live),
+        (Some(Json::Str(s)), _) => SignalValue::text(s.clone(), Live),
+        (Some(Json::Arr(items)), _) => {
+            SignalValue::series(items.iter().filter_map(Json::as_f64).collect(), Live)
+        }
+        _ => SignalValue::offline(),
+    }
+}
+
+/// Draws documents to SVG strings.
+#[wasm_bindgen]
+pub struct Renderer {
+    inner: SvgRenderer,
+}
+
+#[wasm_bindgen]
+impl Renderer {
+    /// A renderer for a `width × height` area. `theme` is `"dark"`
+    /// (default) or `"light"`.
+    #[wasm_bindgen(constructor)]
+    pub fn new(width: f64, height: f64, theme_name: Option<String>) -> Renderer {
+        Renderer {
+            inner: SvgRenderer::new(width, height)
+                .theme(theme(theme_name.as_deref().unwrap_or("dark"))),
+        }
+    }
+
+    /// The document as an SVG string.
+    pub fn render(&self, doc: &Document) -> String {
+        self.inner.render(&doc.inner)
+    }
+
+    /// The document as an SVG string, with bound props read from `signals`.
+    #[wasm_bindgen(js_name = renderLive)]
+    pub fn render_live(&self, doc: &Document, signals: &Signals) -> String {
+        self.inner
+            .render_live(&doc.inner, &signals.inner, &signals.values)
+    }
+}
+
+/// An animated rendering: call `show` when the document changes and
+/// `advance` every frame.
+#[wasm_bindgen]
+pub struct Scene {
+    inner: render::Scene,
+}
+
+#[wasm_bindgen]
+impl Scene {
+    /// A scene for a `width × height` area. `theme` is `"dark"` or `"light"`.
+    #[wasm_bindgen(constructor)]
+    pub fn new(width: f64, height: f64, theme_name: Option<String>) -> Scene {
+        let renderer =
+            SvgRenderer::new(width, height).theme(theme(theme_name.as_deref().unwrap_or("dark")));
+        Scene {
+            inner: render::Scene::new(renderer),
+        }
+    }
+
+    /// Show a document (the first call animates it in; later calls
+    /// animate the changes).
+    pub fn show(&mut self, doc: &Document) {
+        self.inner.show(&doc.inner);
+    }
+
+    /// Show a document with live values.
+    #[wasm_bindgen(js_name = showLive)]
+    pub fn show_live(&mut self, doc: &Document, signals: &Signals) {
+        self.inner
+            .show_live(&doc.inner, &signals.inner, &signals.values);
+    }
+
+    /// Step the animation by `dt` seconds. Returns `true` while moving.
+    pub fn advance(&mut self, dt: f64) -> bool {
+        self.inner.advance(dt)
+    }
+
+    /// Jump to the end of every animation.
+    pub fn settle(&mut self) {
+        self.inner.settle();
+    }
+
+    /// Skip animation (for users who prefer reduced motion).
+    #[wasm_bindgen(js_name = setReducedMotion)]
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.inner.set_reduced_motion(reduced);
+    }
+
+    /// The current frame as an SVG string.
+    pub fn svg(&self) -> String {
+        self.inner.svg()
+    }
+}

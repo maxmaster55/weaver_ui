@@ -1,0 +1,21 @@
+[package]
+name = "weaver-genui-js"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+description = "JavaScript and TypeScript bindings for weaver-genui (WebAssembly)"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+weaver-genui = { path = "../..", features = ["svg", "motion"] }
+wasm-bindgen = "=0.2.100"
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+# Built on its own, outside the main crate's (dependency-free) build.
+[workspace]

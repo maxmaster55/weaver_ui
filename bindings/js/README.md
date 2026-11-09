@@ -1,0 +1,92 @@
+# weaver-genui for JavaScript
+
+The [weaver-genui](../../README.md) Rust library compiled to WebAssembly, with
+a small JavaScript API and TypeScript types. You get the same documents,
+atomic patches, live values and animated SVG renderer in the browser or in
+Node.
+
+<p align="center">
+  <img src="../../assets/patch.gif" width="560" alt="A dashboard animating as a patch is applied">
+</p>
+
+## Build
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.100
+sh build.sh      # writes pkg/
+npm test
+```
+
+## Use it in a page
+
+```js
+import { init, Document, mount } from "weaver-genui";
+
+await init();
+const doc = Document.fromJson(await (await fetch("dashboard.wui.json")).text());
+
+const view = mount(document.querySelector("#app"), doc, {
+  theme: "dark",
+  onCommand: ({ command, args }) => console.log("run", command, args),
+});
+
+// Later: a server or model sends a patch.
+doc.apply(patch);   // atomic: throws and changes nothing if it is invalid
+view.update();      // animates the change
+```
+
+`mount` draws the document, animates every change with springs (and
+respects `prefers-reduced-motion`), and handles clicks: toggles, tabs,
+choices and sliders change locally, and buttons call `onCommand` so you
+decide what actually runs.
+
+Try [demo/index.html](demo/index.html): build, run `python3 -m http.server`
+in the repository root and open `/bindings/js/demo/`.
+
+## Live values
+
+```js
+import { Signals } from "weaver-genui";
+
+// A node with "bind": { "value": "host.cpu" } shows this value.
+const signals = new Signals({ "host.cpu": 41 });
+const view = mount(el, doc, { signals });
+
+setInterval(() => {
+  signals.set("host.cpu", readCpu());
+  view.update();
+}, 1000);
+```
+
+## Without the DOM
+
+```js
+import { readFileSync } from "node:fs";
+import { init, Document, Renderer, Scene } from "weaver-genui";
+
+await init(readFileSync("node_modules/weaver-genui/pkg/wasm/weaver_genui_bg.wasm"));
+
+const doc = Document.fromJson(json);
+const svg = new Renderer(760, 480, { theme: "light" }).render(doc);
+
+const scene = new Scene(760, 480).show(doc);
+while (scene.advance(1 / 30)) frames.push(scene.svg());
+```
+
+## API
+
+| | |
+| --- | --- |
+| `Document.fromJson(textOrObject, { catalog })` | Parse and validate. `catalog: "desktop"` allows bigger trees. |
+| `doc.apply(patch)` / `doc.set(id, prop, value)` | Change it atomically. |
+| `doc.node(id)` / `doc.toJson()` / `doc.revision` | Read it. |
+| `doc.press(id)` / `doc.press({x, y}, {width, height})` | Press by id or by point. Returns `{ type: "none" \| "changed" \| "command" }`. |
+| `doc.setValue(id, value)` | Set a control's value as a user would. |
+| `doc.layout(width, height)` | `{ id: { x, y, width, height } }` for your own renderer. |
+| `new Signals(values)` / `.set(id, value)` / `.tick(doc)` | Live values and history. |
+| `new Renderer(w, h, { theme })` / `.render(doc, signals?)` | One SVG string. |
+| `new Scene(w, h, { theme, reducedMotion })` | `.show(doc, signals?)`, `.advance(dt)`, `.settle()`, `.svg()`. |
+| `mount(element, doc, options)` | All of the above, wired to the DOM. |
+
+The `.wasm` file is about 1.5 MB (most of it is the 4,400 icons).

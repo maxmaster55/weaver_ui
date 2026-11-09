@@ -159,6 +159,20 @@ rectangles, numbers count to their new value and chart series morph.
 Prefer your own renderer? Use `doc.layout(w, h)` for rectangles and match on
 `doc.kind_of(node)`: every catalog entry maps to one of a fixed set of `Kind`s.
 
+## JavaScript and TypeScript
+
+The whole library, renderer included, also runs in the browser and Node
+through WebAssembly. `mount(element, doc)` draws a document, animates its
+changes and handles clicks. See [bindings/js](bindings/js/README.md).
+
+```js
+import { init, Document, mount } from "weaver-genui";
+await init();
+mount(document.querySelector("#app"), Document.fromJson(json), {
+  onCommand: ({ command }) => run(command),
+});
+```
+
 ## Components
 
 | Group | Types |
