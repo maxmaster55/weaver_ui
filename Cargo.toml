@@ -30,3 +30,10 @@ all-features = true
 [[example]]
 name = "dashboard"
 required-features = ["svg", "motion"]
+
+[[example]]
+name = "tasks"
+required-features = ["svg", "motion"]
+
+[dev-dependencies]
+weaver-tasks = { git = "https://github.com/maxmaster55/weaver-tasks" }

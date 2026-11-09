@@ -201,8 +201,9 @@ impl Scene {
             }
             view.appear = self.appear.get(id).map_or(1.0, |a| a.spring.value());
             if let Some(n) = self.numbers.get(id) {
-                if view.number.is_some() {
+                if let Some(target) = view.number {
                     view.number = Some(n.value());
+                    view.places = Some(super::places_of(target));
                 }
             }
             if let Some(s) = self.series.get(id) {

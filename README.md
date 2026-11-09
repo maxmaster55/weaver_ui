@@ -111,6 +111,11 @@ assert_eq!(reading.unwrap().text, "41");
 `signals.tick(&doc, &context, now_ms)` samples bound numbers about once a
 second and keeps a short history for sparklines and charts.
 
+<p align="center">
+  <img src="assets/tasks.gif" width="560" alt="A job board whose progress bars and status chips follow real background tasks">
+</p>
+<p align="center"><em>A job board driven by <a href="https://github.com/maxmaster55/weaver-tasks">weaver-tasks</a>: rebuild the document from <code>tasks.snapshot()</code> each frame and the scene animates the difference. See <a href="examples/tasks.rs">examples/tasks.rs</a>.</em></p>
+
 ## Draw it
 
 With the `svg` feature, one call gives you an SVG string. Layout is flexbox
@@ -205,6 +210,8 @@ The older `watch_*` type names are still accepted.
 cargo run --example dashboard --features svg,motion -- /tmp/frames
 convert -delay 3 -loop 0 /tmp/frames/build-*.svg -layers Optimize assets/build.gif
 convert -delay 3 -loop 0 /tmp/frames/patch-*.svg -layers Optimize assets/patch.gif
+cargo run --example tasks --features svg,motion -- /tmp/tasks
+convert -delay 3 -loop 0 /tmp/tasks/tasks-*.svg -layers Optimize assets/tasks.gif
 ```
 
 ImageMagick needs `rsvg-convert` (librsvg) to read SVG.

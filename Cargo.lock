@@ -23,6 +23,7 @@ dependencies = [
  "weaver-charts",
  "weaver-icons",
  "weaver-layout",
+ "weaver-tasks",
 ]
 
 [[package]]
@@ -37,3 +38,8 @@ source = "git+https://github.com/maxmaster55/weaver-layout#93fd855ddf5164b1a1f0d
 dependencies = [
  "weave-core",
 ]
+
+[[package]]
+name = "weaver-tasks"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weaver-tasks#5d926947e0f6167a239a78ca05dc49b8dbfd7b41"

@@ -127,6 +127,9 @@ pub(crate) struct View {
     pub appear: f64,
     /// Resolved numeric value (literal, bound or animated).
     pub number: Option<f64>,
+    /// While a number counts toward its target, the target's decimal places,
+    /// so a count from 12 to 37 reads 13, 14, ... rather than 13.48.
+    pub places: Option<usize>,
     /// Resolved text value.
     pub text: Option<String>,
     /// Resolved boolean value.
@@ -338,15 +341,25 @@ fn shown_number(node: &Node, view: &View) -> String {
         (_, _, Some(DataQuality::Offline | DataQuality::Denied)) => "--".into(),
         (Some(n), _, _) => {
             let decimals = node.num_prop("decimals");
-            let base = match decimals {
-                Some(d) => format!("{:.*}", d.clamp(0.0, 6.0) as usize, n),
-                None => format_number(if n.abs() >= 100.0 { n.round() } else { n }),
+            let base = match (decimals, view.places) {
+                (Some(d), _) => format!("{:.*}", d.clamp(0.0, 6.0) as usize, n),
+                (None, Some(p)) => {
+                    let scale = 10f64.powi(p as i32);
+                    format_number((n * scale).round() / scale)
+                }
+                (None, None) => format_number(if n.abs() >= 100.0 { n.round() } else { n }),
             };
             format!("{base}{}", node.str_prop("unit").unwrap_or(""))
         }
         (None, Some(text), _) => text.clone(),
         _ => "--".into(),
     }
+}
+
+/// Decimal places `shown_number` would print for `n` (0 to 2).
+pub(crate) fn places_of(n: f64) -> usize {
+    let n = if n.abs() >= 100.0 { n.round() } else { n };
+    format_number(n).split('.').nth(1).map_or(0, str::len)
 }
 
 fn fraction(node: &Node, view: &View) -> f64 {
@@ -517,7 +530,7 @@ fn paint_node(
         Kind::Status | Kind::SourceBadge => {
             let label = view.text.clone().unwrap_or_else(|| s("label").to_owned());
             let color = tone_color(t, s("tone"));
-            let w = (text_width(&label, 12.0) + 26.0).min(r.width);
+            let w = crate::layout::chip_width(&label).min(r.width);
             let chip = Rect::new(r.x, r.y, w, r.height);
             rect(svg, chip, r.height / 2.0, &t.surface_alt);
             let _ = write!(

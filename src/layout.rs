@@ -158,6 +158,11 @@ pub(crate) fn text_width(text: &str, size: f64) -> f64 {
     text.chars().count() as f64 * size * 0.56
 }
 
+/// Width of a status chip: dot, label in semi-bold caps, and padding.
+pub(crate) fn chip_width(label: &str) -> f64 {
+    (text_width(label, 12.0) * 1.2).max(40.0) + 32.0
+}
+
 fn str_prop<'a>(node: &'a Node, key: &str) -> &'a str {
     node.str_prop(key).unwrap_or("")
 }
@@ -176,7 +181,7 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
         Kind::Text => Style::new().content(label_w("content", 14.0), 20.0),
         Kind::Value => Style::new().content(label_w("label", 12.0).max(80.0), 72.0),
         Kind::Status | Kind::SourceBadge => {
-            Style::new().content(label_w("label", 12.0).max(40.0) + 24.0, 24.0)
+            Style::new().content(chip_width(str_prop(node, "label")), 24.0)
         }
         Kind::Divider => Style::new().height(1.0),
         Kind::Icon => {
