@@ -209,6 +209,11 @@ pub fn props_of(kind: Kind) -> &'static [PropSpec] {
                 OneOf(&["primary", "secondary", "danger"]),
                 "button style"
             ),
+            p!(
+                "confirm",
+                Text,
+                "ask first: press once to show this, again to run"
+            ),
         ],
         Kind::RowItem => &[
             p!("title", Text, "row title"),

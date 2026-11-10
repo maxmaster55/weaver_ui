@@ -85,7 +85,8 @@ fn custom_components_appear_in_schema_and_prompt() {
 fn prompt_is_short_and_marks_required_props() {
     let prompt = Catalog::standard().prompt();
     assert!(prompt.len() < 4096, "prompt grew to {} bytes", prompt.len());
-    assert!(prompt.contains("- button (leaf): label*, icon, variant (primary|secondary|danger)."));
+    assert!(prompt
+        .contains("- button (leaf): label*, icon, variant (primary|secondary|danger), confirm."));
     assert!(prompt.contains("Nest at most 6 levels and use at most 80 nodes."));
     assert!(!prompt.contains("watch_"));
 }

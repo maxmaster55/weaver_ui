@@ -101,7 +101,7 @@ and [its patch](examples/ops-dashboard.patch.json) for the dashboard above.
 
 ## Generate it with a model
 
-The catalog can describe itself. `catalog.prompt()` is a short guide (under
+The catalog can describe itself. `catalog.prompt()` is a short guide (about
 3 KB) to put in a system prompt, and `catalog.json_schema()` is a JSON Schema
 for whole documents that you can hand to any structured-output API, so the
 model can only produce documents of the right shape.
@@ -111,7 +111,7 @@ use weaver_genui::prelude::*;
 
 let catalog = Catalog::desktop();
 let guide: String = catalog.prompt();
-assert!(guide.contains("- button (leaf): label*, icon, variant (primary|secondary|danger)."));
+assert!(guide.contains("- button (leaf): label*, icon, variant (primary|secondary|danger), confirm."));
 
 let schema: String = catalog.json_schema().to_string();
 assert!(schema.contains("\"$schema\":\"https://json-schema.org/draft/2020-12/schema\""));
@@ -326,6 +326,24 @@ the ring.
 <p align="center">
   <img src="assets/focus.gif" width="520" alt="A focus ring moving through a settings panel: a toggle flips on, a brightness slider steps up, a scale choice moves to 150%, then focus lands on the buttons">
 </p>
+
+### Confirm before destructive commands
+
+Give a button a `confirm` text and its command needs two presses: the
+first turns the button red and shows the question, the second runs it.
+Pressing anything else, tabbing away or Escape cancels.
+
+```rust
+use weaver_genui::prelude::*;
+
+let mut doc = Document::new("d", Node::new("wipe", "button")
+    .prop("label", "Delete all")
+    .prop("confirm", "Really delete?")
+    .on_press(Action::command("delete_all")));
+assert_eq!(doc.press("wipe")?, Activation::Changed); // asks first
+assert!(matches!(doc.press("wipe")?, Activation::Command { .. }));
+# Ok::<(), weaver_genui::Error>(())
+```
 
 ### Undo and redo
 

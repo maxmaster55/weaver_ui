@@ -153,6 +153,9 @@ pub(crate) struct View {
     pub row_slots: Option<Vec<f64>>,
     /// For a text input: how visible its caret is (0 = not focused).
     pub caret: f64,
+    /// For a button waiting for confirmation: how far it has turned to its
+    /// warning colour (0 = normal, 1 = armed).
+    pub armed: f64,
 }
 
 /// Renders documents to SVG strings.
@@ -301,6 +304,9 @@ pub(crate) fn static_views(
                     view.series = Some(h);
                 }
             }
+        }
+        if crate::interact::is_armed(node) {
+            view.armed = 1.0;
         }
         if kind == Kind::Table {
             let order = crate::table::display_order(node);
@@ -885,7 +891,21 @@ fn paint_node(
                 _ => (t.accent.as_str(), t.on_accent.as_str()),
             };
             rect(svg, r, r.height / 2.0, fill);
-            let label = s("label");
+            // Armed (waiting for the confirming press): fade to the warning
+            // colour, and show the `confirm` text.
+            let ink = if view.armed > 0.0 && variant != "danger" {
+                let _ = write!(svg, "<g opacity=\"{:.3}\">", view.armed.clamp(0.0, 1.0));
+                rect(svg, r, r.height / 2.0, &t.bad);
+                svg.push_str("</g>");
+                if view.armed > 0.5 {
+                    t.on_accent.as_str()
+                } else {
+                    ink
+                }
+            } else {
+                ink
+            };
+            let label = crate::interact::button_label(node);
             let has_icon = !s("icon").is_empty();
             let content_w = text_width(label, 14.0) * 1.2 + if has_icon { 24.0 } else { 0.0 };
             let mut x = r.x + (r.width - content_w) / 2.0;

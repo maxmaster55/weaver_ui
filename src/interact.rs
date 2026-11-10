@@ -5,6 +5,26 @@
 //! changes itself through a normal revisioned patch, or reports a
 //! [`Activation::Command`] for the host to run. Generated UI never runs
 //! code: a command is only an id the host maps to its own handler.
+//!
+//! A button with a `confirm` prop guards a destructive command: the first
+//! press *arms* it (it turns red and shows the `confirm` text), and only a
+//! second press runs the command. Pressing anything else, moving focus
+//! away or pressing Escape disarms it.
+//!
+//! ```
+//! use weaver_genui::prelude::*;
+//!
+//! let mut doc = Document::new(
+//!     "d",
+//!     Node::new("wipe", "button")
+//!         .prop("label", "Delete all")
+//!         .prop("confirm", "Really delete?")
+//!         .on_press(Action::command("delete_all")),
+//! );
+//! assert_eq!(doc.press("wipe")?, Activation::Changed); // armed
+//! assert!(matches!(doc.press("wipe")?, Activation::Command { .. }));
+//! # Ok::<(), weaver_genui::Error>(())
+//! ```
 
 use crate::validate::local_value_allowed;
 use crate::{Document, Error, Json, Kind, Node, Result};
@@ -214,6 +234,8 @@ impl Document {
         region: &HitRegion,
         submit: bool,
     ) -> Result<Activation, Error> {
+        // A press anywhere else disarms a button waiting for confirmation.
+        self.disarm(Some(node_id))?;
         let node = self
             .node(node_id)
             .cloned()
@@ -244,6 +266,13 @@ impl Document {
                         .get("command_id")
                         .and_then(Json::as_str)
                         .ok_or(Error::Missing("command_id"))?;
+                    if self.kind_of(&node) == Kind::Action && needs_confirm(&node) {
+                        let armed = is_armed(&node);
+                        self.set_local_property(node_id, "armed", Json::Bool(!armed))?;
+                        if !armed {
+                            return Ok(Activation::Changed);
+                        }
+                    }
                     return Ok(Activation::Command {
                         command_id: id.to_owned(),
                         args: action.get("args").cloned(),
@@ -390,6 +419,47 @@ impl Document {
             }
             _ => Ok(Activation::None),
         }
+    }
+}
+
+impl Document {
+    /// Disarm every button waiting for confirmation, except `keep`. Returns
+    /// whether anything changed.
+    pub fn disarm(&mut self, keep: Option<&str>) -> Result<bool> {
+        let armed: Vec<String> = self
+            .nodes()
+            .filter(|n| is_armed(n) && Some(n.id.as_str()) != keep)
+            .map(|n| n.id.clone())
+            .collect();
+        if armed.is_empty() {
+            return Ok(false);
+        }
+        let mut patch = self.patch(format!("disarm-{}", self.revision));
+        for id in armed {
+            patch = patch.set(id, "armed", false);
+        }
+        self.apply(patch)?;
+        Ok(true)
+    }
+}
+
+/// Whether pressing `node` asks for confirmation first.
+fn needs_confirm(node: &Node) -> bool {
+    node.str_prop("confirm").is_some_and(|c| !c.is_empty())
+}
+
+/// Whether `node` is armed: pressed once, waiting for the confirming press.
+pub(crate) fn is_armed(node: &Node) -> bool {
+    needs_confirm(node) && node.get("armed").and_then(Json::as_bool) == Some(true)
+}
+
+/// The text a button shows: its `confirm` text while armed, else `label`.
+#[cfg_attr(not(feature = "layout"), allow(dead_code))]
+pub(crate) fn button_label(node: &Node) -> &str {
+    if is_armed(node) {
+        node.str_prop("confirm").unwrap_or_default()
+    } else {
+        node.str_prop("label").unwrap_or_default()
     }
 }
 

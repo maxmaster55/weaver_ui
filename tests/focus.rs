@@ -150,5 +150,6 @@ fn dom_keys_map_to_keys() {
     assert_eq!(Key::from_dom(" ", false), Some(Key::Space));
     assert_eq!(Key::from_dom("ArrowUp", false), Some(Key::Up));
     assert_eq!(Key::from_dom("a", false), Some(Key::Char('a')));
-    assert_eq!(Key::from_dom("Escape", false), None);
+    assert_eq!(Key::from_dom("Escape", false), Some(Key::Escape));
+    assert_eq!(Key::from_dom("F1", false), None);
 }

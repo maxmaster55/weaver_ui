@@ -126,8 +126,12 @@ pub struct Scene {
     /// Table rows by node id and row key: each row's display slot, so rows
     /// spring to their new place when the order changes.
     rows: HashMap<String, HashMap<String, Animated<f64>>>,
+    /// Buttons fading to and from their armed (confirm) colour.
+    armed: HashMap<String, Animated<f64>>,
     ring: Ring,
     spring: SpringConfig,
+    /// Critically damped, for colour and opacity, which must not overshoot.
+    fade: SpringConfig,
     clock: f64,
     stagger: f64,
     reduced_motion: bool,
@@ -145,6 +149,7 @@ impl Scene {
             numbers: HashMap::new(),
             series: HashMap::new(),
             rows: HashMap::new(),
+            armed: HashMap::new(),
             ring: Ring::new(
                 MotionToken::DefaultSpatial
                     .spring_config()
@@ -155,6 +160,9 @@ impl Scene {
                     .expect("spatial tokens are springs"),
             ),
             spring: MotionToken::DefaultSpatial
+                .spring_config()
+                .expect("spatial tokens are springs"),
+            fade: MotionToken::GentleSpatial
                 .spring_config()
                 .expect("spatial tokens are springs"),
             clock: 0.0,
@@ -256,6 +264,13 @@ impl Scene {
                     }
                 }
             }
+            if view.armed > 0.0 || self.armed.contains_key(id) {
+                let fade = self.fade;
+                self.armed
+                    .entry(id.clone())
+                    .or_insert_with(|| Animated::resting(0.0, fade))
+                    .set_target(view.armed);
+            }
             if let Some(series) = &view.series {
                 let values = self.series.entry(id.clone()).or_default();
                 values.truncate(series.len());
@@ -271,6 +286,7 @@ impl Scene {
         self.numbers.retain(|id, _| views.contains_key(id));
         self.series.retain(|id, _| views.contains_key(id));
         self.rows.retain(|id, _| views.contains_key(id));
+        self.armed.retain(|id, _| views.contains_key(id));
         self.boxes
             .set_targets(views.iter().map(|(id, v)| (id.clone(), v.rect)));
         self.targets = views;
@@ -298,6 +314,9 @@ impl Scene {
         for row in self.rows.values_mut().flat_map(HashMap::values_mut) {
             row.settle();
         }
+        for a in self.armed.values_mut() {
+            a.settle();
+        }
         self.ring.settle();
         self.boxes.set_reduced_motion(true);
         self.boxes.set_reduced_motion(self.reduced_motion);
@@ -321,6 +340,9 @@ impl Scene {
         }
         for row in self.rows.values_mut().flat_map(HashMap::values_mut) {
             active |= row.advance(dt);
+        }
+        for a in self.armed.values_mut() {
+            active |= a.advance(dt);
         }
         active |= self.ring.advance(dt);
         active
@@ -355,6 +377,9 @@ impl Scene {
             }
             if let Some(s) = self.series.get(id) {
                 view.series = Some(s.iter().map(Animated::value).collect());
+            }
+            if let Some(a) = self.armed.get(id) {
+                view.armed = a.value().clamp(0.0, 1.0);
             }
         }
         self.renderer.paint(doc, &views, self.ring.frame())

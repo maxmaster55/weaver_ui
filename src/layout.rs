@@ -210,7 +210,7 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
         Kind::ArcMeter => Style::new().content(140.0, 140.0),
         Kind::Action => Style::new()
             .content(
-                label_w("label", 14.0) * 1.2
+                text_width(crate::interact::button_label(node), 14.0) * 1.2
                     + 40.0
                     + if node.get("icon").is_some() {
                         26.0

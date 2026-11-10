@@ -5,7 +5,7 @@
 //! buttons, toggles, sliders, steppers, tabs, choices and tables in tree
 //! order; Enter and Space press; arrows, Home and End move values and
 //! selections (wrapping round for tabs and choices) and pick a table's
-//! sort column.
+//! sort column. Escape cancels a button waiting for confirmation.
 //!
 //! ```
 //! use weaver_genui::prelude::*;
@@ -58,6 +58,8 @@ pub enum Key {
     Char(char),
     /// Delete the last character of a text input.
     Backspace,
+    /// Cancel: disarm a button waiting for confirmation.
+    Escape,
 }
 
 impl Key {
@@ -75,6 +77,7 @@ impl Key {
             "Home" => Key::Home,
             "End" => Key::End,
             "Backspace" => Key::Backspace,
+            "Escape" | "Esc" => Key::Escape,
             // A printable character, such as "a", "É" or "7".
             _ => {
                 let mut chars = key.chars();
@@ -141,8 +144,15 @@ impl Focus {
         match key {
             Key::Tab | Key::ShiftTab => {
                 self.step(doc, if key == Key::Tab { 1 } else { -1 });
+                // Leaving a button that waits for confirmation cancels it.
+                doc.disarm(None)?;
                 Ok(Activation::None)
             }
+            Key::Escape => Ok(if doc.disarm(None)? {
+                Activation::Changed
+            } else {
+                Activation::None
+            }),
             _ => match self.current(doc).map(str::to_owned) {
                 Some(id) => act(doc, &id, key),
                 None => Ok(Activation::None),

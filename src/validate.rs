@@ -154,6 +154,7 @@ fn actions(node: &Node, kind: Kind) -> Result<()> {
 pub(crate) fn local_value_allowed(kind: Kind, property: &str, value: &Json) -> bool {
     match (kind, property, value) {
         (Kind::Toggle, "value" | "on", Json::Bool(_)) => true,
+        (Kind::Action, "armed", Json::Bool(_)) => true,
         (Kind::Input, "value", Json::Str(_)) => true,
         (Kind::Tabs | Kind::Choice, "selected", Json::Str(_)) => true,
         (Kind::Slider | Kind::Stepper, "value", Json::Num(number)) => number.is_finite(),
