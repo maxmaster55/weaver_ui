@@ -262,3 +262,56 @@ fn reduced_motion_shows_the_caret_at_once() {
     scene.focus(Some("q"));
     assert_eq!(caret_opacity(&scene.svg()), Some(1.0));
 }
+
+/// The outline still to trace on the first boxed node, if one is being drawn.
+fn ink_left(svg: &str) -> Option<f64> {
+    let rest = svg.split("class=\"draw-ink\"").nth(1)?;
+    rest.split("stroke-dashoffset=\"")
+        .nth(1)?
+        .split('"')
+        .next()?
+        .parse()
+        .ok()
+}
+
+#[test]
+fn nodes_are_drawn_on_then_settle_to_the_plain_frame() {
+    let doc = Document::new(
+        "d",
+        Node::new("page", "page")
+            .child(
+                Node::new("v", "value")
+                    .prop("label", "Users")
+                    .prop("value", 5),
+            )
+            .child(Node::new("go", "button").prop("label", "Go")),
+    );
+    let mut scene = Scene::new(SvgRenderer::new(400.0, 300.0));
+    scene.show(&doc);
+    let mut left = Vec::new();
+    let mut pen = false;
+    while scene.advance(1.0 / 60.0) {
+        let svg = scene.svg();
+        pen |= svg.contains("draw-pen");
+        if let Some(l) = ink_left(&svg) {
+            left.push(l);
+        }
+    }
+    assert!(pen, "a pen dot leads the line");
+    assert!(left.len() > 5, "the outline takes several frames: {left:?}");
+    assert!(left.windows(2).all(|w| w[1] <= w[0]), "the line only grows");
+    let done = scene.svg();
+    assert!(!done.contains("draw-ink") && !done.contains("clip-path"));
+    assert_eq!(done, SvgRenderer::new(400.0, 300.0).render(&doc));
+}
+
+#[test]
+fn reduced_motion_skips_drawing() {
+    let doc = users(3.0);
+    let mut scene = Scene::new(SvgRenderer::new(300.0, 120.0));
+    scene.set_reduced_motion(true);
+    scene.show(&doc);
+    scene.advance(1.0 / 60.0);
+    assert!(!scene.svg().contains("draw-ink"));
+    assert!(!scene.svg().contains("clip-path"));
+}

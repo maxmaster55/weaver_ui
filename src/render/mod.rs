@@ -161,6 +161,9 @@ pub(crate) struct View {
     pub open: f64,
     /// For a dialog: its scale while it springs in (1 = full size).
     pub scale: f64,
+    /// How far the node has been drawn (0 = nothing, 1 = finished): its
+    /// outline is traced, then its content is revealed from the left.
+    pub draw: f64,
 }
 
 /// Renders documents to SVG strings.
@@ -289,6 +292,7 @@ pub(crate) fn static_views(
         let mut view = View {
             rect: layout.get(&node.id).copied().unwrap_or_default(),
             appear: 1.0,
+            draw: 1.0,
             ..View::default()
         };
         match node.get(prop) {
@@ -627,6 +631,154 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
     }
 }
 
+/// One frame of a node being drawn: its outline is traced first, then its
+/// fill and content are revealed left to right while the outline fades,
+/// like a pen drawing the interface. `progress` comes from the Scene's
+/// draw-on tween; a finished node is painted plainly.
+#[derive(Clone, Copy)]
+struct Drawing {
+    /// How much of the outline is traced (0..1).
+    trace: f64,
+    /// How far across the content is revealed (0..1).
+    reveal: f64,
+    /// The content's opacity (0..1).
+    fill: f64,
+    /// The outline's opacity (0..1): it fades once the fill is in.
+    ink: f64,
+}
+
+impl Drawing {
+    fn at(progress: f64) -> Option<Drawing> {
+        let p = progress.clamp(0.0, 1.0);
+        if p >= 0.999 {
+            return None;
+        }
+        let phase = |from: f64, to: f64| ((p - from) / (to - from)).clamp(0.0, 1.0);
+        Some(Drawing {
+            trace: phase(0.0, 0.55),
+            reveal: phase(0.2, 0.9),
+            fill: phase(0.15, 0.7),
+            ink: 1.0 - phase(0.75, 1.0),
+        })
+    }
+
+    /// Start the node's content: clipped to the revealed part, faded in.
+    fn open(self, svg: &mut String, id: &str, r: Rect) {
+        let _ = write!(
+            svg,
+            r#"<clipPath id="{id}"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}"/></clipPath><g clip-path="url(#{id})" opacity="{:.3}">"#,
+            r.x - 4.0,
+            r.y - 4.0,
+            ((r.width + 8.0) * self.reveal).max(0.0),
+            (r.height + 8.0).max(0.0),
+            self.fill
+        );
+    }
+
+    /// End the content and trace the outline of a boxed node over it.
+    fn close(self, svg: &mut String, radius: Option<f64>, r: Rect, t: &Theme) {
+        svg.push_str("</g>");
+        let Some(radius) = radius else {
+            return;
+        };
+        if self.ink <= 0.001 || r.width <= 0.0 || r.height <= 0.0 {
+            return;
+        }
+        let radius = radius.min(r.width / 2.0).min(r.height / 2.0);
+        let perimeter = 2.0 * (r.width + r.height) - (8.0 - 2.0 * std::f64::consts::PI) * radius;
+        let _ = write!(
+            svg,
+            r#"<rect class="draw-ink" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" fill="none" stroke="{}" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="{perimeter:.1} {perimeter:.1}" stroke-dashoffset="{:.1}" opacity="{:.3}"/>"#,
+            r.x,
+            r.y,
+            r.width,
+            r.height,
+            t.accent,
+            perimeter * (1.0 - self.trace),
+            self.ink
+        );
+        // The pen: a small glowing dot at the tip of the line.
+        if self.trace > 0.0 && self.trace < 1.0 {
+            let (x, y) = point_on_outline(r, radius, perimeter * self.trace);
+            let _ = write!(
+                svg,
+                r#"<circle class="draw-pen" cx="{x:.1}" cy="{y:.1}" r="7" fill="{a}" opacity="0.18"/><circle cx="{x:.1}" cy="{y:.1}" r="2.5" fill="{a}"/>"#,
+                a = t.accent
+            );
+        }
+    }
+}
+
+/// The point `distance` along a rounded rectangle's outline, starting where
+/// SVG starts stroking a `<rect>`: the top edge, just after the top-left
+/// corner, going clockwise.
+fn point_on_outline(r: Rect, radius: f64, distance: f64) -> (f64, f64) {
+    use std::f64::consts::FRAC_PI_2;
+    let (w, h) = (
+        (r.width - 2.0 * radius).max(0.0),
+        (r.height - 2.0 * radius).max(0.0),
+    );
+    let arc = FRAC_PI_2 * radius;
+    // Straight edges and corners in stroke order: (length, start, kind).
+    let corners = [
+        (r.x + r.width - radius, r.y + radius, -FRAC_PI_2),
+        (r.x + r.width - radius, r.y + r.height - radius, 0.0),
+        (r.x + radius, r.y + r.height - radius, FRAC_PI_2),
+        (r.x + radius, r.y + radius, std::f64::consts::PI),
+    ];
+    let edges = [
+        ((r.x + radius, r.y), (1.0, 0.0), w),
+        ((r.x + r.width, r.y + radius), (0.0, 1.0), h),
+        ((r.x + r.width - radius, r.y + r.height), (-1.0, 0.0), w),
+        ((r.x, r.y + r.height - radius), (0.0, -1.0), h),
+    ];
+    let mut left = distance.max(0.0);
+    for i in 0..4 {
+        let ((sx, sy), (dx, dy), len) = edges[i];
+        if left <= len {
+            return (sx + dx * left, sy + dy * left);
+        }
+        left -= len;
+        if left <= arc && arc > 0.0 {
+            let (cx, cy, start) = corners[i];
+            let angle = start + left / radius;
+            return (cx + radius * angle.cos(), cy + radius * angle.sin());
+        }
+        left -= arc;
+    }
+    (r.x + radius, r.y)
+}
+
+/// A clip-path id unique to this node and document, so two documents on
+/// one web page never share one.
+fn clip_id(doc: &Document, node: &Node) -> String {
+    let safe = |s: &str| -> String {
+        s.chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect()
+    };
+    format!("wd-{}-{}", safe(&doc.document_id), safe(&node.id))
+}
+
+/// The corner radius of a node's box, for kinds that draw one.
+fn outline_radius(kind: Kind, r: Rect, t: &Theme) -> Option<f64> {
+    match kind {
+        Kind::Panel
+        | Kind::Value
+        | Kind::Chart
+        | Kind::Table
+        | Kind::Input
+        | Kind::List
+        | Kind::Toast
+        | Kind::Error
+        | Kind::Empty
+        | Kind::Loading => Some(t.radius),
+        Kind::Action | Kind::Tabs | Kind::Choice => Some(r.height / 2.0),
+        Kind::CodePreview | Kind::Terminal => Some(10.0),
+        _ => None,
+    }
+}
+
 /// How small a closed dialog is: it springs from here to full size.
 pub(crate) const DIALOG_CLOSED_SCALE: f64 = 0.92;
 
@@ -709,15 +861,19 @@ fn paint_node(
     if appear < 0.01 {
         return;
     }
-    let lift = (1.0 - appear) * 18.0;
+    let lift = (1.0 - appear) * 6.0;
     let r = Rect::new(
         view.rect.x,
         view.rect.y + lift,
         view.rect.width,
         view.rect.height,
     );
-    let _ = write!(svg, r#"<g opacity="{appear:.3}">"#);
     let kind = doc.kind_of(node);
+    let drawing = Drawing::at(view.draw);
+    let _ = write!(svg, r#"<g opacity="{appear:.3}">"#);
+    if let Some(d) = drawing {
+        d.open(svg, &clip_id(doc, node), r);
+    }
     let s = |k: &str| node.str_prop(k).unwrap_or("");
     match kind {
         Kind::Page
@@ -1217,6 +1373,9 @@ fn paint_node(
         }
         Kind::PinControl | Kind::Unknown | Kind::Dialog => {}
     }
+    if let Some(d) = drawing {
+        d.close(svg, outline_radius(kind, r, t), r, t);
+    }
     svg.push_str("</g>");
     for child in &node.children {
         if doc.kind_of(child) != Kind::Dialog {
@@ -1229,3 +1388,28 @@ fn paint_node(
 mod scene;
 #[cfg(feature = "motion")]
 pub use scene::Scene;
+
+#[cfg(test)]
+mod drawing_tests {
+    use super::{point_on_outline, Rect};
+
+    #[test]
+    fn the_pen_walks_the_outline_clockwise() {
+        let r = Rect::new(0.0, 0.0, 100.0, 40.0);
+        let close = |(x, y): (f64, f64), (ex, ey): (f64, f64)| {
+            assert!(
+                (x - ex).abs() < 1e-6 && (y - ey).abs() < 1e-6,
+                "({x}, {y}) != ({ex}, {ey})"
+            );
+        };
+        // Square corners: the perimeter is 280.
+        close(point_on_outline(r, 0.0, 0.0), (0.0, 0.0));
+        close(point_on_outline(r, 0.0, 100.0), (100.0, 0.0));
+        close(point_on_outline(r, 0.0, 140.0), (100.0, 40.0));
+        close(point_on_outline(r, 0.0, 240.0), (0.0, 40.0));
+        // Rounded: start after the corner, and pass through the arc.
+        close(point_on_outline(r, 10.0, 0.0), (10.0, 0.0));
+        let quarter = std::f64::consts::FRAC_PI_2 * 10.0;
+        close(point_on_outline(r, 10.0, 80.0 + quarter), (100.0, 10.0));
+    }
+}

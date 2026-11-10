@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use weave_core::{Animated, MotionToken, SpringConfig};
+use weave_core::{Animated, Easing, MotionToken, SpringConfig, Tween, TweenConfig};
 use weaver_layout::AnimatedLayout;
 
 use super::{static_views, FocusRing, SvgRenderer, View};
@@ -90,15 +90,27 @@ impl Ring {
 
 struct Appear {
     spring: Animated<f64>,
+    /// The draw-on progress: outline traced, then content revealed.
+    draw: Tween<f64>,
     starts_at: f64,
+}
+
+/// How long drawing one node takes, in seconds.
+const DRAW_SECONDS: f64 = 0.9;
+
+/// The draw-on tween: Material's emphasised decelerate curve, so the pen
+/// moves fast at first and eases into the last stroke.
+fn draw_config() -> TweenConfig {
+    TweenConfig::new(DRAW_SECONDS).with_easing(Easing::CubicBezier(0.2, 0.0, 0.0, 1.0))
 }
 
 /// Animates a document as it is shown and changed.
 ///
 /// Call [`show`](Self::show) (or [`show_live`](Self::show_live)) whenever
 /// the document or its data changes, [`advance`](Self::advance) every
-/// frame, and draw [`svg`](Self::svg). New nodes rise in one after another,
-/// nodes that move spring to their new place, and numbers, gauges and
+/// frame, and draw [`svg`](Self::svg). New nodes are drawn one after
+/// another, as if by hand: a pen traces each box's border, then its content
+/// is revealed from the left. Nodes that move spring to their new place, and numbers, gauges and
 /// charts glide to their new values. All motion comes from the Weave
 /// motion engine, and reduced motion turns every change into a snap.
 ///
@@ -237,13 +249,16 @@ impl Scene {
             let view = &views[id];
             if !self.appear.contains_key(id) {
                 let mut spring = Animated::new(0.0, 0.0, self.spring);
+                let mut draw = Tween::resting(0.0, draw_config());
                 if self.reduced_motion {
                     spring = Animated::resting(1.0, self.spring);
+                    draw = Tween::resting(1.0, draw_config());
                 }
                 self.appear.insert(
                     id.clone(),
                     Appear {
                         spring,
+                        draw,
                         starts_at: self.clock + delay,
                     },
                 );
@@ -325,6 +340,7 @@ impl Scene {
         for a in self.appear.values_mut() {
             a.spring.set_target(1.0);
             a.spring.settle();
+            a.draw.snap(1.0);
         }
         for n in self.numbers.values_mut() {
             n.settle();
@@ -354,8 +370,10 @@ impl Scene {
         for a in self.appear.values_mut() {
             if self.clock >= a.starts_at && a.spring.target() < 1.0 {
                 a.spring.set_target(1.0);
+                a.draw.set_target(1.0);
             }
             active |= a.spring.advance(dt) || a.spring.target() < 1.0;
+            active |= a.draw.advance(dt);
         }
         for n in self.numbers.values_mut() {
             active |= n.advance(dt);
@@ -388,6 +406,7 @@ impl Scene {
                 view.rect = r;
             }
             view.appear = self.appear.get(id).map_or(1.0, |a| a.spring.value());
+            view.draw = self.appear.get(id).map_or(1.0, |a| a.draw.value());
             if self.ring.target.as_deref() == Some(id.as_str()) {
                 view.caret = self.ring.opacity.value().clamp(0.0, 1.0);
             }

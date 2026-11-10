@@ -6,9 +6,9 @@ it to live data, and draw it anywhere: with your own renderer, or with the
 built-in animated SVG renderer.
 
 <p align="center">
-  <img src="assets/build.gif" width="640" alt="An operations dashboard building itself node by node with spring motion">
+  <img src="assets/build.gif" width="640" alt="An operations dashboard drawing itself: each card's border is traced by a glowing pen, then its content wipes in">
 </p>
-<p align="center"><em>The document below, drawn by the built-in renderer as it appears.</em></p>
+<p align="center"><em>The document below, drawn in real time by the built-in renderer: a pen traces each border, then the content fills in.</em></p>
 
 <p align="center">
   <img src="assets/patch.gif" width="640" alt="The same dashboard reflowing when a patch adds a service and a button, then reverting">
@@ -29,8 +29,9 @@ built-in animated SVG renderer.
   so an LLM writes documents that validate, and `diff` turns a whole new
   document into a minimal patch. Stream a reply and the UI builds itself
   as the model writes.
-- **Optional rendering**: layout, charts, icons and spring animation, each
-  behind a cargo feature. The core has no dependencies.
+- **Optional rendering**: layout, charts, icons and animation, each behind
+  a cargo feature. The animated `Scene` draws the UI in real time, tracing
+  every border and revealing its content. The core has no dependencies.
 
 [Install](#install) · [A document in 20 lines](#a-document-in-20-lines) ·
 [Models](#generate-it-with-a-model) · [Live data](#live-data) ·
