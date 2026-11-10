@@ -498,7 +498,7 @@ fn paint_input(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
 
 fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
     use crate::table::{
-        cell_text, columns, is_numeric, rows, sort_column, HEADER_HEIGHT, ROW_HEIGHT,
+        cell_text, columns, empty_text, right_aligned, rows, sort_column, HEADER_HEIGHT, ROW_HEIGHT,
     };
     rect(svg, r, t.radius, &t.surface);
     let columns = columns(node);
@@ -506,7 +506,7 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
         return;
     }
     let rows = rows(node);
-    let numeric: Vec<bool> = (0..columns.len()).map(|c| is_numeric(&rows, c)).collect();
+    let numeric = right_aligned(node);
     let col_w = r.width / columns.len() as f64;
     let pad = 14.0;
     let sorted = sort_column(node);
@@ -562,6 +562,12 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
     let fits = ((r.height - HEADER_HEIGHT) / ROW_HEIGHT).floor().max(0.0) as usize;
     for slot in 1..rows.len().min(fits) {
         line(svg, r.y + HEADER_HEIGHT + slot as f64 * ROW_HEIGHT);
+    }
+    if rows.is_empty() && fits > 0 {
+        let message = fit(empty_text(node), r.width - 2.0 * pad, 13.0);
+        let x = r.x + (r.width - text_width(&message, 13.0)) / 2.0;
+        let y = r.y + HEADER_HEIGHT + ROW_HEIGHT / 2.0 + 5.0;
+        text(svg, x, y, 13.0, 400, &t.muted, &message);
     }
     let slots = view.row_slots.as_deref().unwrap_or(&[]);
     for (i, row) in rows.iter().enumerate() {

@@ -192,7 +192,8 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
         Kind::Divider => Style::new().height(1.0),
         Kind::Input => Style::new().content(240.0, 62.0),
         Kind::Table => {
-            let rows = crate::table::rows(node).len() as f64;
+            // An empty table keeps one row of room for its "No rows" line.
+            let rows = crate::table::rows(node).len().max(1) as f64;
             let columns = crate::table::columns(node).len().max(1) as f64;
             Style::new().content(
                 (columns * 96.0).max(320.0),

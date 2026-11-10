@@ -4,10 +4,12 @@
 //!
 //! - `columns`: header names, such as `["Service", "Region", "p95 ms"]`;
 //! - `rows`: one array of cells per row (strings, numbers, booleans);
-//! - `sort_by` / `sort_desc`: the column the rows are sorted by.
+//! - `sort_by` / `sort_desc`: the column the rows are sorted by;
+//! - `align`: optional, `"left"` or `"right"` per column;
+//! - `empty`: optional text shown when there are no rows (default "No rows").
 //!
-//! A column whose cells are all numbers is right-aligned and sorts
-//! numerically. Pressing a header (or Left/Right and Enter with
+//! A column whose cells are all numbers is right-aligned (unless `align`
+//! says otherwise) and sorts numerically. Pressing a header (or Left/Right and Enter with
 //! [`Focus`](crate::Focus)) sorts by that column, and pressing it again
 //! flips the direction. Update the data with a patch that sets `rows`.
 //!
@@ -72,6 +74,25 @@ pub fn is_numeric(rows: &[&[Json]], column: usize) -> bool {
         }
     }
     any
+}
+
+/// Whether each column is right-aligned: as `align` says, else when all
+/// its cells are numbers.
+pub fn right_aligned(node: &Node) -> Vec<bool> {
+    let rows = rows(node);
+    let align = node.get("align").and_then(Json::as_arr).unwrap_or(&[]);
+    (0..columns(node).len())
+        .map(|c| match align.get(c).and_then(Json::as_str) {
+            Some("right") => true,
+            Some("left") => false,
+            _ => is_numeric(&rows, c),
+        })
+        .collect()
+}
+
+/// The text shown in place of rows when there are none.
+pub fn empty_text(node: &Node) -> &str {
+    node.str_prop("empty").unwrap_or("No rows")
 }
 
 /// A cell as display text.
@@ -151,6 +172,16 @@ pub(crate) fn validate(node: &Node) -> std::result::Result<(), String> {
         .ok_or("columns must be an array of strings")?;
     if columns.len() > MAX_COLUMNS || columns.iter().any(|c| c.as_str().is_none()) {
         return Err(format!("columns must be at most {MAX_COLUMNS} strings"));
+    }
+    if let Some(align) = node.get("align") {
+        let ok = align.as_arr().is_some_and(|a| {
+            a.len() <= MAX_COLUMNS
+                && a.iter()
+                    .all(|v| matches!(v.as_str(), Some("left" | "right")))
+        });
+        if !ok {
+            return Err("align must be an array of \"left\" or \"right\"".into());
+        }
     }
     if let Some(rows) = node.get("rows") {
         let rows = rows.as_arr().ok_or("rows must be an array of arrays")?;

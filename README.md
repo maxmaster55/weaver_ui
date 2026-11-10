@@ -240,6 +240,8 @@ sort as numbers; pressing a header (or Left/Right and Enter with `Focus`)
 sorts by it, and pressing again flips the order. In a `Scene` the rows
 spring to their new places, whether the sort changed or new rows arrived
 in a patch.
+Set `align` (`"left"`/`"right"` per column) to keep alignment fixed while
+the data changes, and `empty` for the line shown when there are no rows.
 
 ```rust
 use weaver_genui::prelude::*;

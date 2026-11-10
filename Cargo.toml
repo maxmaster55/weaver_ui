@@ -28,6 +28,10 @@ weave-core = { git = "https://github.com/maxmaster55/weave-motion", optional = t
 all-features = true
 
 [[example]]
+name = "confirm"
+required-features = ["svg", "motion"]
+
+[[example]]
 name = "dashboard"
 required-features = ["svg", "motion"]
 

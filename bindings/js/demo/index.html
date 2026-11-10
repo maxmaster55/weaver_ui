@@ -78,7 +78,8 @@
     root: { id: "page", type: "page", props: { padding: 22, gap: 14 }, children: [
       { id: "q", type: "input", props: { label: "Search services", placeholder: "Name or region, then Enter" },
         actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "filter" } }] },
-      { id: "svc", type: "table", props: { columns: ["Service", "Region", "Req/s", "p95 ms"], rows: all } },
+      { id: "svc", type: "table", props: { columns: ["Service", "Region", "Req/s", "p95 ms"], rows: all,
+        align: ["left", "left", "right", "right"], empty: "No services" } },
       { id: "wipe", type: "button", props: { label: "Remove all", variant: "secondary", confirm: "Really remove all?" },
         actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "wipe" } }] },
     ] },

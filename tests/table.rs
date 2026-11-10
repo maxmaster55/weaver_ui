@@ -110,9 +110,50 @@ fn tables_appear_in_the_schema_and_prompt() {
     let catalog = Catalog::standard();
     assert!(catalog
         .prompt()
-        .contains("- table (leaf): columns*, rows, sort_by, sort_desc."));
+        .contains("- table (leaf): columns*, rows, sort_by, sort_desc, align, empty."));
     assert!(catalog
         .json_schema()
         .to_string()
         .contains(r#""const":"table""#));
+}
+
+#[test]
+fn align_overrides_detection_and_is_validated() {
+    use weaver_genui::table::right_aligned;
+    let doc = services();
+    assert_eq!(
+        right_aligned(doc.node("svc").unwrap()),
+        [false, false, true]
+    );
+
+    // Empty rows: nothing is numeric, but `align` keeps the layout steady.
+    let mut doc = services();
+    let patch = doc
+        .patch("empty")
+        .set("svc", "rows", Json::Arr(Vec::new()))
+        .set("svc", "align", vec!["left", "left", "right"]);
+    doc.apply(patch).unwrap();
+    assert_eq!(
+        right_aligned(doc.node("svc").unwrap()),
+        [false, false, true]
+    );
+
+    let bad = doc.patch("bad").set("svc", "align", vec!["middle"]);
+    assert!(doc.apply(bad).is_err());
+}
+
+#[cfg(all(feature = "svg", feature = "motion"))]
+#[test]
+fn an_empty_table_says_so() {
+    use weaver_genui::render::SvgRenderer;
+    let mut doc = services();
+    doc.apply(doc.patch("empty").set("svc", "rows", Json::Arr(Vec::new())))
+        .unwrap();
+    let svg = SvgRenderer::new(500.0, 300.0).render(&doc);
+    assert!(svg.contains(">No rows<"), "{svg}");
+    doc.apply(doc.patch("msg").set("svc", "empty", "Nothing matches"))
+        .unwrap();
+    assert!(SvgRenderer::new(500.0, 300.0)
+        .render(&doc)
+        .contains(">Nothing matches<"));
 }

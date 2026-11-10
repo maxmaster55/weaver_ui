@@ -261,6 +261,8 @@ pub fn props_of(kind: Kind) -> &'static [PropSpec] {
             p!("rows", Rows, "one array of cells per row, at most 200"),
             p!("sort_by", Text, "the column to sort by"),
             p!("sort_desc", Bool, "sort descending"),
+            p!("align", Texts, "left or right per column"),
+            p!("empty", Text, "shown when there are no rows"),
         ],
         _ => &[],
     }

@@ -38,6 +38,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .child(
                 Node::new("svc", "table")
                     .prop("columns", vec!["Service", "Region", "p95 ms"])
+                    .prop("align", vec!["left", "left", "right"])
+                    .prop("empty", "No services")
                     .prop("rows", rows),
             )
             .child(
