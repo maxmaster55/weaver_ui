@@ -7,7 +7,7 @@
 
 use std::{env, fs, path::PathBuf};
 
-use weaver_genui::render::{Scene, SvgRenderer, Theme};
+use weaver_genui::render::{Scene, SvgRenderer};
 use weaver_genui::{Catalog, DocumentStream};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reply: Vec<char> = include_str!("ops-dashboard.wui.json").chars().collect();
 
     let mut stream = DocumentStream::with_catalog(Catalog::desktop());
-    let mut scene = Scene::new(SvgRenderer::new(760.0, 480.0).theme(Theme::dark()));
+    let mut scene = Scene::new(SvgRenderer::new(760.0, 480.0));
     let mut frame = 0;
     // About 30 characters a frame, like a fast model.
     for chunk in reply.chunks(30) {

@@ -7,7 +7,7 @@
 use std::{env, fs, path::PathBuf};
 
 use weaver_genui::prelude::*;
-use weaver_genui::render::{Scene, SvgRenderer, Theme};
+use weaver_genui::render::{Scene, SvgRenderer};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(
@@ -65,7 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     doc.validate()?;
 
     let mut history = History::new();
-    let mut scene = Scene::new(SvgRenderer::new(560.0, 340.0).theme(Theme::dark()));
+    let mut scene = Scene::new(SvgRenderer::new(560.0, 340.0));
     let mut frame = 0;
     let mut run = |scene: &mut Scene, frames: usize| -> std::io::Result<()> {
         for _ in 0..frames {

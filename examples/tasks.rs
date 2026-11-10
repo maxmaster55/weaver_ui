@@ -10,7 +10,7 @@
 use std::time::Duration;
 use std::{env, fs, path::PathBuf, thread};
 
-use weaver_genui::render::{Scene, SvgRenderer, Theme};
+use weaver_genui::render::{Scene, SvgRenderer};
 use weaver_genui::{Catalog, Document, Node};
 use weaver_tasks::{Status, Task, TaskInfo, Tasks};
 
@@ -98,7 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let mut scene = Scene::new(SvgRenderer::new(640.0, 372.0).theme(Theme::dark()));
+    let mut scene = Scene::new(SvgRenderer::new(640.0, 372.0));
     let frames = 150;
     for i in 0..frames {
         match i {

@@ -4,18 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>weaver-genui demo</title>
+  <!-- The pixel theme's fonts (Glowgrid): titles, labels, numbers, text. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&family=Silkscreen&family=VT323&family=IBM+Plex+Sans:wght@400;600&display=swap">
   <style>
-    body { margin: 0; background: #0b0e14; color: #e6e9f0; font: 14px system-ui, sans-serif; }
+    body { margin: 0; background: #0b0714; color: #e9def0; font: 14px "IBM Plex Sans", system-ui, sans-serif; }
     main { max-width: 800px; margin: 24px auto; padding: 0 16px; }
     #app, #services { width: 760px; max-width: 100%; }
     #app { height: 480px; }
     #services { height: 440px; margin-top: 32px; }
     #app > svg, #services > svg { width: 100%; height: auto; display: block; }
-    h2 { font-size: 15px; margin: 32px 0 4px; }
-    p.hint { color: #8b93a7; margin: 0 0 8px; }
-    kbd { background: #1b2130; border-radius: 4px; padding: 1px 5px; }
-    button { font: inherit; padding: 6px 12px; margin-right: 8px; }
-    #log { color: #8b93a7; margin-top: 8px; min-height: 1.4em; }
+    h2 { font: 700 20px "Pixelify Sans", sans-serif; color: #ffd36b; margin: 32px 0 4px; }
+    p.hint { color: #a493b0; margin: 0 0 8px; }
+    kbd { background: #2c1a35; padding: 1px 5px; box-shadow: 2px 2px 0 #000; }
+    button { font: 12px Silkscreen, monospace; text-transform: uppercase; background: #ff8a2a; color: #0b0714; border: 0; padding: 8px 12px; margin-right: 12px; box-shadow: 4px 4px 0 #000; cursor: pointer; }
+    button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #000; }
+    #log { color: #a493b0; margin-top: 8px; min-height: 1.4em; }
   </style>
 </head>
 <body>

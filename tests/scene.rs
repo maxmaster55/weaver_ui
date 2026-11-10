@@ -83,13 +83,19 @@ fn two_buttons() -> Document {
 /// The focus ring's `(x, y, opacity)`, if one is drawn.
 fn ring(svg: &str) -> Option<(f64, f64, f64)> {
     let tag = &svg[svg.find(r#"class="focus-ring""#)?..];
-    let attr = |name: &str| -> f64 {
+    let attr = |name: &str| -> &str {
         let start = tag.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
-        tag[start..start + tag[start..].find('"').unwrap()]
-            .parse()
-            .unwrap()
+        &tag[start..start + tag[start..].find('"').unwrap()]
     };
-    Some((attr("x"), attr("y"), attr("opacity")))
+    let at = attr("transform");
+    let (x, y) = at["translate(".len()..at.len() - 1]
+        .split_once(' ')
+        .unwrap();
+    Some((
+        x.parse().unwrap(),
+        y.parse().unwrap(),
+        attr("opacity").parse().unwrap(),
+    ))
 }
 
 #[test]

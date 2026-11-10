@@ -23,11 +23,9 @@ fn parse(json: &str) -> Result<Json, JsError> {
     json.parse::<Json>().map_err(js_err)
 }
 
-fn theme(name: &str) -> render::Theme {
-    match name {
-        "light" => render::Theme::light(),
-        _ => render::Theme::dark(),
-    }
+/// A theme by name: `"pixel"` (the default), `"dark"` or `"light"`.
+fn theme(name: Option<&str>) -> render::Theme {
+    name.and_then(render::Theme::named).unwrap_or_default()
 }
 
 /// The catalog a JS caller names: `"desktop"` or the standard one.
@@ -396,13 +394,12 @@ pub struct Renderer {
 
 #[wasm_bindgen]
 impl Renderer {
-    /// A renderer for a `width × height` area. `theme` is `"dark"`
-    /// (default) or `"light"`.
+    /// A renderer for a `width × height` area. `theme` is `"pixel"` (the default), `"dark"`
+    /// or `"light"`.
     #[wasm_bindgen(constructor)]
     pub fn new(width: f64, height: f64, theme_name: Option<String>) -> Renderer {
         Renderer {
-            inner: SvgRenderer::new(width, height)
-                .theme(theme(theme_name.as_deref().unwrap_or("dark"))),
+            inner: SvgRenderer::new(width, height).theme(theme(theme_name.as_deref())),
         }
     }
 
@@ -428,11 +425,11 @@ pub struct Scene {
 
 #[wasm_bindgen]
 impl Scene {
-    /// A scene for a `width × height` area. `theme` is `"dark"` or `"light"`.
+    /// A scene for a `width × height` area. `theme` is `"pixel"` (the default),
+    /// `"dark"` or `"light"`.
     #[wasm_bindgen(constructor)]
     pub fn new(width: f64, height: f64, theme_name: Option<String>) -> Scene {
-        let renderer =
-            SvgRenderer::new(width, height).theme(theme(theme_name.as_deref().unwrap_or("dark")));
+        let renderer = SvgRenderer::new(width, height).theme(theme(theme_name.as_deref()));
         Scene {
             inner: render::Scene::new(renderer),
         }

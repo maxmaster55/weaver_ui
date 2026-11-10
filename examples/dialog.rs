@@ -6,7 +6,7 @@
 use std::{env, fs, path::PathBuf};
 
 use weaver_genui::prelude::*;
-use weaver_genui::render::{Scene, SvgRenderer, Theme};
+use weaver_genui::render::{Scene, SvgRenderer};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(env::args().nth(1).unwrap_or_else(|| "target/dialog".into()));
@@ -79,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .with_catalog(Catalog::desktop());
     doc.validate()?;
 
-    let mut scene = Scene::new(SvgRenderer::new(620.0, 330.0).theme(Theme::dark()));
+    let mut scene = Scene::new(SvgRenderer::new(620.0, 330.0));
     let mut focus = Focus::new();
     let mut frame = 0;
     let mut run = |scene: &mut Scene, frames: usize| -> std::io::Result<()> {

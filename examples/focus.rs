@@ -6,7 +6,7 @@
 use std::{env, fs, path::PathBuf};
 
 use weaver_genui::prelude::*;
-use weaver_genui::render::{Scene, SvgRenderer, Theme};
+use weaver_genui::render::{Scene, SvgRenderer};
 
 fn panel() -> Document {
     Document::new(
@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(&out)?;
     let mut doc = panel();
     doc.validate()?;
-    let mut scene = Scene::new(SvgRenderer::new(560.0, 330.0).theme(Theme::dark()));
+    let mut scene = Scene::new(SvgRenderer::new(560.0, 330.0));
     let mut focus = Focus::new();
     scene.show(&doc);
 

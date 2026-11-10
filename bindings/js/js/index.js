@@ -217,7 +217,7 @@ export class Signals {
 
 /** Draws documents to SVG strings. */
 export class Renderer {
-  constructor(width, height, { theme = "dark" } = {}) {
+  constructor(width, height, { theme = "pixel" } = {}) {
     this.raw = new wasm.Renderer(width, height, theme);
   }
 
@@ -229,7 +229,7 @@ export class Renderer {
 
 /** An animated rendering. Call `show` on changes and `advance` each frame. */
 export class Scene {
-  constructor(width, height, { theme = "dark", reducedMotion = false } = {}) {
+  constructor(width, height, { theme = "pixel", reducedMotion = false } = {}) {
     this.raw = new wasm.Scene(width, height, theme);
     this.raw.setReducedMotion(reducedMotion);
   }

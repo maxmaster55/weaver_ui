@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(env::args().nth(1).unwrap_or_else(|| "target/frames".into()));
     fs::create_dir_all(&out)?;
     let doc = Document::from_json_with(DOC, Catalog::desktop())?;
-    let renderer = SvgRenderer::new(760.0, 480.0).theme(Theme::dark());
+    let renderer = SvgRenderer::new(760.0, 480.0);
     let dt = 1.0 / 30.0;
 
     // 1. The document builds itself.

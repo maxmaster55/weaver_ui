@@ -224,7 +224,7 @@ and props like `width`, `height`, `grow`, `gap`, `padding`, `align`,
 
 ```rust
 use weaver_genui::prelude::*;
-use weaver_genui::render::{SvgRenderer, Theme};
+use weaver_genui::render::SvgRenderer;
 
 let doc = Document::new(
     "d",
@@ -232,7 +232,7 @@ let doc = Document::new(
         .child(Node::new("title", "header").prop("title", "Hello").prop("icon", "sparkles"))
         .child(Node::new("load", "arc_meter").prop("label", "Load").prop("value", 64)),
 );
-let svg = SvgRenderer::new(400.0, 300.0).theme(Theme::dark()).render(&doc);
+let svg = SvgRenderer::new(400.0, 300.0).render(&doc);
 assert!(svg.starts_with("<svg"));
 ```
 
@@ -255,10 +255,32 @@ Nodes fade and slide in with a stagger, moved nodes spring to their new
 rectangles, numbers count to their new value and chart series morph.
 `scene.set_reduced_motion(true)` skips straight to the end.
 
+### Themes
+
+The default look is pixel art, after the
+[Glowgrid](https://github.com/maxmaster55/pixal_design_system) design system:
+a dark world lit by glowing orange and gold, stepped pixel corners, hard
+black shadows, Pixelify Sans titles, Silkscreen labels, VT323 numbers and
+IBM Plex Sans text. Every GIF on this page uses it. The fonts are free on
+Google Fonts; install them (or load them in your web page) and the renderer
+picks them up, otherwise it falls back to the usual system fonts.
+
+`Theme::dark()` and `Theme::light()` give a smooth, rounded look instead.
+Pick one with `.theme(...)`, or by name with `Theme::named("light")`. Every
+colour, the corners, the shadow and each typeface are fields you can change.
+
+```rust
+use weaver_genui::render::{SvgRenderer, Theme};
+
+let rounded = SvgRenderer::new(760.0, 480.0).theme(Theme::light());
+let mine = SvgRenderer::new(760.0, 480.0).theme(Theme { accent: "#4bc6e9".into(), ..Theme::pixel() });
+# let _ = (rounded, mine);
+```
+
 <p align="center">
   <img src="assets/light.png" width="560" alt="The patched dashboard in the light theme">
 </p>
-<p align="center"><em><code>Theme::light()</code>. Every colour, the radius and the font are fields you can change.</em></p>
+<p align="center"><em>The same dashboard in <code>Theme::light()</code>.</em></p>
 
 Prefer your own renderer? Use `doc.layout(w, h)` for rectangles and match on
 `doc.kind_of(node)`: every catalog entry maps to one of a fixed set of `Kind`s.

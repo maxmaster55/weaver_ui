@@ -34,89 +34,12 @@ use weaver_layout::Rect;
 use crate::layout::text_width;
 use crate::{format_number, DataQuality, Document, Json, Kind, Node, SignalValue, Signals};
 
-/// Colours and shapes of the built-in renderer.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Theme {
-    /// Page background.
-    pub background: String,
-    /// Card background.
-    pub surface: String,
-    /// Inset background (tracks, chips, inputs).
-    pub surface_alt: String,
-    /// Main text.
-    pub text: String,
-    /// Secondary text.
-    pub muted: String,
-    /// Accent colour for selections and primary actions.
-    pub accent: String,
-    /// Text on the accent colour.
-    pub on_accent: String,
-    /// Positive state.
-    pub good: String,
-    /// Warning state.
-    pub warn: String,
-    /// Error state.
-    pub bad: String,
-    /// Card corner radius.
-    pub radius: f64,
-    /// Font family.
-    pub font: String,
-    /// Chart colours.
-    pub chart: weaver_charts::Theme,
-}
+mod shape;
+mod theme;
 
-impl Theme {
-    /// Light theme.
-    pub fn light() -> Self {
-        let chart = weaver_charts::Theme::light();
-        Theme {
-            background: "#f2f4f8".into(),
-            surface: "#ffffff".into(),
-            surface_alt: "#eef1f6".into(),
-            text: "#172033".into(),
-            muted: "#6b7588".into(),
-            accent: "#4f6ef7".into(),
-            on_accent: "#ffffff".into(),
-            good: "#16a34a".into(),
-            warn: "#d97706".into(),
-            bad: "#dc2626".into(),
-            radius: 14.0,
-            font: "DejaVu Sans, Inter, Helvetica, Arial, sans-serif".into(),
-            chart: weaver_charts::Theme {
-                background: None,
-                ..chart
-            },
-        }
-    }
+pub use theme::{Corners, Face, Faces, Theme};
 
-    /// Dark theme.
-    pub fn dark() -> Self {
-        let chart = weaver_charts::Theme::dark();
-        Theme {
-            background: "#0f1420".into(),
-            surface: "#171e2d".into(),
-            surface_alt: "#222b3d".into(),
-            text: "#eef2fb".into(),
-            muted: "#8d97ad".into(),
-            accent: "#6c8cff".into(),
-            on_accent: "#0f1420".into(),
-            good: "#34d399".into(),
-            warn: "#fbbf24".into(),
-            bad: "#f87171".into(),
-            chart: weaver_charts::Theme {
-                background: None,
-                ..chart
-            },
-            ..Theme::light()
-        }
-    }
-}
-
-impl Default for Theme {
-    fn default() -> Self {
-        Theme::light()
-    }
-}
+use shape::Outline;
 
 /// Space between a focused node and its ring.
 const FOCUS_GAP: f64 = 4.0;
@@ -175,12 +98,13 @@ pub struct SvgRenderer {
 }
 
 impl SvgRenderer {
-    /// A renderer for a `width × height` canvas with the light theme.
+    /// A renderer for a `width × height` canvas with the default (pixel)
+    /// theme.
     pub fn new(width: f64, height: f64) -> Self {
         SvgRenderer {
             width,
             height,
-            theme: Theme::light(),
+            theme: Theme::default(),
         }
     }
 
@@ -264,16 +188,22 @@ impl SvgRenderer {
         }
         if let Some(ring) = ring.filter(|r| r.opacity > 0.001) {
             let r = ring.rect;
-            let _ = write!(
-                svg,
-                r#"<rect class="focus-ring" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="none" stroke="{}" stroke-width="2" opacity="{:.3}"/>"#,
-                r.x - FOCUS_GAP,
-                r.y - FOCUS_GAP,
+            // Drawn at the origin and moved into place, so the ring's
+            // position is one attribute however its corners are drawn.
+            let around = Rect::new(
+                0.0,
+                0.0,
                 (r.width + 2.0 * FOCUS_GAP).max(0.0),
                 (r.height + 2.0 * FOCUS_GAP).max(0.0),
-                t.radius + FOCUS_GAP,
+            );
+            let _ = write!(
+                svg,
+                r#"<g class="focus-ring" transform="translate({:.1} {:.1})" opacity="{:.3}"><{} fill="none" stroke="{}" stroke-width="2"/></g>"#,
+                r.x - FOCUS_GAP,
+                r.y - FOCUS_GAP,
+                ring.opacity.clamp(0.0, 1.0),
+                Outline::of(t, around, t.radius + FOCUS_GAP).head,
                 t.accent,
-                ring.opacity.clamp(0.0, 1.0)
             );
         }
         svg.push_str("</svg>");
@@ -392,14 +322,26 @@ fn text_mid(svg: &mut String, x: f64, y: f64, size: f64, weight: u16, color: &st
     );
 }
 
-fn rect(svg: &mut String, r: Rect, radius: f64, fill: &str) {
+/// Text in one of the theme's faces. `anchor` is `start`, `middle` or `end`.
+#[allow(clippy::too_many_arguments)]
+fn text_in(
+    svg: &mut String,
+    face: &Face,
+    anchor: &str,
+    x: f64,
+    y: f64,
+    size: f64,
+    weight: u16,
+    color: &str,
+    value: &str,
+) {
     let _ = write!(
         svg,
-        r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" fill="{fill}"/>"#,
-        r.x,
-        r.y,
-        r.width.max(0.0),
-        r.height.max(0.0)
+        r#"<text x="{x:.1}" y="{y:.1}" font-family="{}" font-size="{:.1}" font-weight="{}" fill="{color}" text-anchor="{anchor}">{}</text>"#,
+        esc(&face.family),
+        size * face.scale,
+        face.weight.unwrap_or(weight),
+        esc(value)
     );
 }
 
@@ -471,7 +413,17 @@ fn fraction(node: &Node, view: &View) -> f64 {
 
 /// Cut `text` to fit `width` at `size`, ending with an ellipsis.
 fn fit(text: &str, width: f64, size: f64) -> String {
-    let max = (width / (size * 0.56)).floor().max(0.0) as usize;
+    fit_in(text, width, size * 0.56)
+}
+
+/// Cut `text` to fit `width` in `face` at `size`.
+fn fit_face(text: &str, width: f64, face: &Face, size: f64) -> String {
+    fit_in(text, width, size * face.scale * face.width)
+}
+
+/// Cut `text` to fit `width` with glyphs about `glyph` wide.
+fn fit_in(text: &str, width: f64, glyph: f64) -> String {
+    let max = (width / glyph.max(0.1)).floor().max(0.0) as usize;
     if text.chars().count() <= max {
         return text.to_owned();
     }
@@ -484,7 +436,7 @@ fn paint_input(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
     let s = |k: &str| node.str_prop(k).unwrap_or("");
     text(svg, r.x + 2.0, r.y + 13.0, 12.0, 600, &t.muted, s("label"));
     let field = Rect::new(r.x, r.y + 22.0, r.width, (r.height - 22.0).max(0.0));
-    rect(svg, field, 10.0, &t.surface_alt);
+    shape::fill(svg, t, field, 10.0, &t.surface_alt);
     let value = view.text.clone().unwrap_or_default();
     let (shown, color) = if value.is_empty() {
         (s("placeholder").to_owned(), &t.muted)
@@ -530,7 +482,7 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
     use crate::table::{
         cell_text, columns, empty_text, right_aligned, rows, sort_column, HEADER_HEIGHT, ROW_HEIGHT,
     };
-    rect(svg, r, t.radius, &t.surface);
+    shape::raised(svg, t, r, t.radius, &t.surface, 1.0);
     let columns = columns(node);
     if columns.is_empty() {
         return;
@@ -553,29 +505,14 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
         } else {
             &t.muted
         };
-        let label = fit(&label, col_w - 2.0 * pad, 11.0);
+        let label = fit_face(&label, col_w - 2.0 * pad, &t.faces.label, 11.0);
         let y = r.y + HEADER_HEIGHT / 2.0 + 4.0;
-        if numeric[c] {
-            text_end(
-                svg,
-                r.x + col_w * (c + 1) as f64 - pad,
-                y,
-                11.0,
-                700,
-                color,
-                &label,
-            );
+        let (anchor, x) = if numeric[c] {
+            ("end", r.x + col_w * (c + 1) as f64 - pad)
         } else {
-            text(
-                svg,
-                r.x + col_w * c as f64 + pad,
-                y,
-                11.0,
-                700,
-                color,
-                &label,
-            );
-        }
+            ("start", r.x + col_w * c as f64 + pad)
+        };
+        text_in(svg, &t.faces.label, anchor, x, y, 11.0, 700, color, &label);
     }
     let line = |svg: &mut String, y: f64| {
         let _ = write!(
@@ -710,18 +647,15 @@ impl Drawing {
         if r.width <= 0.0 || r.height <= 0.0 {
             return;
         }
-        let radius = radius.min(r.width / 2.0).min(r.height / 2.0);
+        let outline = Outline::of(t, r, radius);
         if let Some(shine) = self.shine {
             // A soft diagonal band of light crossing the box once.
             let band = (r.width * 0.45).clamp(60.0, 220.0);
             let x = r.x - band + (r.width + band) * shine;
             let _ = write!(
                 svg,
-                r#"<clipPath id="{id}-c"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}"/></clipPath><rect class="draw-shine" clip-path="url(#{id}-c)" x="{x:.1}" y="{:.1}" width="{band:.1}" height="{:.1}" fill="url(#{prefix}-shine)" opacity="{:.3}"/>"#,
-                r.x,
-                r.y,
-                r.width,
-                r.height,
+                r#"<clipPath id="{id}-c"><{}/></clipPath><rect class="draw-shine" clip-path="url(#{id}-c)" x="{x:.1}" y="{:.1}" width="{band:.1}" height="{:.1}" fill="url(#{prefix}-shine)" opacity="{:.3}"/>"#,
+                outline.head,
                 r.y,
                 r.height,
                 1.0 - shine * shine,
@@ -730,26 +664,35 @@ impl Drawing {
         if self.ink <= 0.001 {
             return;
         }
-        let perimeter = 2.0 * (r.width + r.height) - (8.0 - 2.0 * std::f64::consts::PI) * radius;
-        let offset = perimeter * (1.0 - self.trace);
+        let length = outline.length;
+        let offset = length * (1.0 - self.trace);
+        let cap = match t.corners {
+            Corners::Round => "round",
+            Corners::Pixel(_) => "square",
+        };
         let shape = format!(
-            r#"x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" fill="none" stroke="{}" stroke-linecap="round" stroke-dasharray="{perimeter:.1} {perimeter:.1}" stroke-dashoffset="{offset:.1}""#,
-            r.x, r.y, r.width, r.height, t.accent
+            r#"{} fill="none" stroke="{}" stroke-linecap="{cap}" stroke-dasharray="{length:.1} {length:.1}" stroke-dashoffset="{offset:.1}""#,
+            outline.head, t.accent
         );
         // A blurred glow under a fine line.
         let _ = write!(
             svg,
-            r#"<rect {shape} stroke-width="5" filter="url(#{prefix}-blur)" opacity="{:.3}"/><rect class="draw-ink" {shape} stroke-width="1.5" opacity="{:.3}"/>"#,
+            r#"<{shape} stroke-width="5" filter="url(#{prefix}-blur)" opacity="{:.3}"/><{shape} class="draw-ink" stroke-width="{:.1}" opacity="{:.3}"/>"#,
             0.55 * self.ink,
+            match t.corners {
+                Corners::Round => 1.5,
+                Corners::Pixel(p) => p / 2.0,
+            },
             self.ink
         );
         // The pen: a soft halo with a bright point at the tip of the line.
         if self.trace > 0.0 && self.trace < 1.0 {
-            let (x, y) = point_on_outline(r, radius, perimeter * self.trace);
+            let (x, y) = outline.point_at(length * self.trace);
             let _ = write!(
                 svg,
-                r#"<circle class="draw-pen" cx="{x:.1}" cy="{y:.1}" r="14" fill="url(#{prefix}-pen)"/><circle cx="{x:.1}" cy="{y:.1}" r="2" fill="white"/>"#
+                r#"<circle class="draw-pen" cx="{x:.1}" cy="{y:.1}" r="14" fill="url(#{prefix}-pen)"/>"#
             );
+            shape::dot(svg, t, x, y, 2.0, r#"fill="white""#);
         }
     }
 }
@@ -763,46 +706,6 @@ fn drawing_defs(svg: &mut String, prefix: &str, t: &Theme) {
         r#"<defs><filter id="{prefix}-blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3"/></filter><radialGradient id="{prefix}-pen"><stop offset="0" stop-color="{a}" stop-opacity="0.95"/><stop offset="0.25" stop-color="{a}" stop-opacity="0.55"/><stop offset="1" stop-color="{a}" stop-opacity="0"/></radialGradient><linearGradient id="{prefix}-shine" x1="0" y1="0" x2="1" y2="0.35"><stop offset="0" stop-color="{a}" stop-opacity="0"/><stop offset="0.5" stop-color="{a}" stop-opacity="0.16"/><stop offset="1" stop-color="{a}" stop-opacity="0"/></linearGradient></defs>"#,
         a = t.accent
     );
-}
-
-/// The point `distance` along a rounded rectangle's outline, starting where
-/// SVG starts stroking a `<rect>`: the top edge, just after the top-left
-/// corner, going clockwise.
-fn point_on_outline(r: Rect, radius: f64, distance: f64) -> (f64, f64) {
-    use std::f64::consts::FRAC_PI_2;
-    let (w, h) = (
-        (r.width - 2.0 * radius).max(0.0),
-        (r.height - 2.0 * radius).max(0.0),
-    );
-    let arc = FRAC_PI_2 * radius;
-    // Straight edges and corners in stroke order: (length, start, kind).
-    let corners = [
-        (r.x + r.width - radius, r.y + radius, -FRAC_PI_2),
-        (r.x + r.width - radius, r.y + r.height - radius, 0.0),
-        (r.x + radius, r.y + r.height - radius, FRAC_PI_2),
-        (r.x + radius, r.y + radius, std::f64::consts::PI),
-    ];
-    let edges = [
-        ((r.x + radius, r.y), (1.0, 0.0), w),
-        ((r.x + r.width, r.y + radius), (0.0, 1.0), h),
-        ((r.x + r.width - radius, r.y + r.height), (-1.0, 0.0), w),
-        ((r.x, r.y + r.height - radius), (0.0, -1.0), h),
-    ];
-    let mut left = distance.max(0.0);
-    for i in 0..4 {
-        let ((sx, sy), (dx, dy), len) = edges[i];
-        if left <= len {
-            return (sx + dx * left, sy + dy * left);
-        }
-        left -= len;
-        if left <= arc && arc > 0.0 {
-            let (cx, cy, start) = corners[i];
-            let angle = start + left / radius;
-            return (cx + radius * angle.cos(), cy + radius * angle.sin());
-        }
-        left -= arc;
-    }
-    (r.x + radius, r.y)
 }
 
 /// The id prefix for one document's drawing definitions.
@@ -881,30 +784,37 @@ fn paint_dialog(
         r#"<g class="dialog" opacity="{open:.3}" transform="translate({cx:.1} {cy:.1}) scale({:.4}) translate({:.1} {:.1})">"#,
         view.scale, -cx, -cy
     );
-    // A soft shadow below and a hairline edge lift the dialog off the page.
+    // A shadow and a hairline edge lift the dialog off the page: the
+    // theme's hard shadow, or a soft one.
+    let edge = Outline::of(t, r, t.radius + 4.0).head;
+    if t.shadow > 0.0 {
+        shape::raised(svg, t, r, t.radius + 4.0, &t.surface, 1.0);
+    } else {
+        let below = Rect::new(r.x, r.y + 10.0, r.width, r.height);
+        let _ = write!(
+            svg,
+            r#"<{} fill="black" opacity="0.28"/>"#,
+            Outline::of(t, below, t.radius + 4.0).head
+        );
+    }
     let _ = write!(
         svg,
-        r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="black" opacity="0.28"/>"#,
-        r.x,
-        r.y + 10.0,
-        r.width,
-        r.height,
-        t.radius + 4.0
-    );
-    let _ = write!(
-        svg,
-        r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="{}" stroke="{}"/>"#,
-        r.x,
-        r.y,
-        r.width,
-        r.height,
-        t.radius + 4.0,
-        t.surface,
-        t.surface_alt
+        r#"<{edge} fill="{}" stroke="{}"/>"#,
+        t.surface, t.surface_alt
     );
     let title = dialog.str_prop("title").unwrap_or("");
-    let title = fit(title, r.width - 40.0, 18.0);
-    text(svg, r.x + 20.0, r.y + 34.0, 18.0, 700, &t.text, &title);
+    let title = fit_face(title, r.width - 40.0, &t.faces.display, 18.0);
+    text_in(
+        svg,
+        &t.faces.display,
+        "start",
+        r.x + 20.0,
+        r.y + 34.0,
+        18.0,
+        700,
+        &t.heading,
+        &title,
+    );
     for child in &dialog.children {
         paint_node(doc, child, views, t, svg, order);
     }
@@ -951,16 +861,18 @@ fn paint_node(
         | Kind::ActionGroup
         | Kind::QuickActions => {
             if kind == Kind::List {
-                rect(svg, r, t.radius, &t.surface);
+                shape::raised(svg, t, r, t.radius, &t.surface, 1.0);
             }
         }
         Kind::Panel => {
-            rect(svg, r, t.radius, &t.surface);
+            shape::raised(svg, t, r, t.radius, &t.surface, 1.0);
             if !s("title").is_empty() {
                 // Panels with a title reserve their first 28px via padding
                 // in the document; draw it in the top padding area.
-                text(
+                text_in(
                     svg,
+                    &t.faces.label,
+                    "start",
                     r.x + 16.0,
                     r.y + 22.0,
                     12.0,
@@ -973,8 +885,9 @@ fn paint_node(
         Kind::Header => {
             let mut x = r.x;
             if !s("icon").is_empty() {
-                rect(
+                shape::fill(
                     svg,
+                    t,
                     Rect::new(x, r.y + 2.0, 36.0, 36.0),
                     10.0,
                     &t.surface_alt,
@@ -984,7 +897,17 @@ fn paint_node(
             }
             let has_sub = !s("subtitle").is_empty();
             let title_y = if has_sub { r.y + 18.0 } else { r.y + 28.0 };
-            text(svg, x, title_y, 22.0, 700, &t.text, s("title"));
+            text_in(
+                svg,
+                &t.faces.display,
+                "start",
+                x,
+                title_y,
+                22.0,
+                700,
+                &t.heading,
+                s("title"),
+            );
             if has_sub {
                 text(svg, x, r.y + 38.0, 13.0, 400, &t.muted, s("subtitle"));
             }
@@ -1000,15 +923,19 @@ fn paint_node(
                         s("tone")
                     },
                 );
-                rect(svg, chip, 12.0, &t.surface_alt);
-                let _ = write!(
+                shape::fill(svg, t, chip, 12.0, &t.surface_alt);
+                shape::dot(
                     svg,
-                    r#"<circle cx="{:.1}" cy="{:.1}" r="4" fill="{color}"/>"#,
+                    t,
                     chip.x + 12.0,
-                    chip.y + 12.0
+                    chip.y + 12.0,
+                    4.0,
+                    &format!(r#"fill="{color}""#),
                 );
-                text(
+                text_in(
                     svg,
+                    &t.faces.label,
+                    "start",
                     chip.x + 20.0,
                     chip.y + 16.0,
                     11.0,
@@ -1025,7 +952,7 @@ fn paint_node(
             text(svg, r.x, r.y + 15.0, 14.0, 400, &t.muted, &content);
         }
         Kind::Value => {
-            rect(svg, r, t.radius, &t.surface);
+            shape::raised(svg, t, r, t.radius, &t.surface, 1.0);
             let mut x = r.x + 16.0;
             if !s("icon").is_empty() {
                 icon(
@@ -1038,8 +965,10 @@ fn paint_node(
                     appear,
                 );
             }
-            text(
+            text_in(
                 svg,
+                &t.faces.label,
+                "start",
                 x,
                 r.y + 24.0,
                 11.0,
@@ -1048,10 +977,22 @@ fn paint_node(
                 &s("label").to_uppercase(),
             );
             let shown = shown_number(node, view);
-            text(svg, x, r.y + 56.0, 26.0, 700, &t.text, &shown);
+            let number = &t.faces.number;
+            text_in(
+                svg,
+                number,
+                "start",
+                x,
+                r.y + 56.0,
+                26.0,
+                700,
+                &t.text,
+                &shown,
+            );
             let trend = s("trend");
             if !trend.is_empty() {
-                x += shown.chars().count() as f64 * 26.0 * 0.66 + 12.0;
+                let glyph = 26.0 * number.scale * number.width.max(0.56);
+                x += shown.chars().count() as f64 * glyph * 1.15 + 12.0;
                 let color = if trend.starts_with('-') {
                     &t.bad
                 } else {
@@ -1060,8 +1001,10 @@ fn paint_node(
                 text(svg, x, r.y + 55.0, 12.0, 700, color, trend);
             }
             if let Some(q) = view.quality.filter(|q| *q != DataQuality::Live) {
-                text_end(
+                text_in(
                     svg,
+                    &t.faces.label,
+                    "end",
                     r.right() - 14.0,
                     r.bottom() - 10.0,
                     9.0,
@@ -1076,15 +1019,19 @@ fn paint_node(
             let color = tone_color(t, s("tone"));
             let w = crate::layout::chip_width(&label, 12.0).min(r.width);
             let chip = Rect::new(r.x, r.y, w, r.height);
-            rect(svg, chip, r.height / 2.0, &t.surface_alt);
-            let _ = write!(
+            shape::fill(svg, t, chip, r.height / 2.0, &t.surface_alt);
+            shape::dot(
                 svg,
-                r#"<circle cx="{:.1}" cy="{:.1}" r="4" fill="{color}"/>"#,
+                t,
                 chip.x + 12.0,
-                chip.y + r.height / 2.0
+                chip.y + r.height / 2.0,
+                4.0,
+                &format!(r#"fill="{color}""#),
             );
-            text(
+            text_in(
                 svg,
+                &t.faces.label,
+                "start",
                 chip.x + 20.0,
                 chip.y + r.height / 2.0 + 4.0,
                 12.0,
@@ -1123,8 +1070,10 @@ fn paint_node(
             let f = fraction(node, view);
             if !label.is_empty() {
                 text(svg, r.x, r.y + 12.0, 12.0, 600, &t.muted, label);
-                text_end(
+                text_in(
                     svg,
+                    &t.faces.number,
+                    "end",
                     r.right(),
                     r.y + 12.0,
                     12.0,
@@ -1134,9 +1083,10 @@ fn paint_node(
                 );
             }
             let bar = Rect::new(r.x, r.bottom() - 10.0, r.width, 8.0);
-            rect(svg, bar, 4.0, &t.surface_alt);
-            rect(
+            shape::fill(svg, t, bar, 4.0, &t.surface_alt);
+            shape::fill(
                 svg,
+                t,
                 Rect::new(bar.x, bar.y, bar.width * f, bar.height),
                 4.0,
                 &t.accent,
@@ -1147,16 +1097,26 @@ fn paint_node(
             if !values.is_empty() {
                 let chart = Chart::sparkline(values)
                     .size(r.width, r.height)
-                    .smooth(true);
+                    .smooth(t.corners == Corners::Round);
                 embed(svg, chart.to_svg_with(&t.chart), r.x, r.y);
             }
         }
         Kind::Chart => {
-            rect(svg, r, t.radius, &t.surface);
+            shape::raised(svg, t, r, t.radius, &t.surface, 1.0);
             let title = s("title");
             let top = if title.is_empty() { 8.0 } else { 34.0 };
             if !title.is_empty() {
-                text(svg, r.x + 16.0, r.y + 24.0, 13.0, 700, &t.text, title);
+                text_in(
+                    svg,
+                    &t.faces.display,
+                    "start",
+                    r.x + 16.0,
+                    r.y + 24.0,
+                    13.0,
+                    700,
+                    &t.heading,
+                    title,
+                );
             }
             let labels: Vec<String> = node
                 .get("labels")
@@ -1187,7 +1147,7 @@ fn paint_node(
             } else {
                 base.series(name, values)
                     .labels(labels)
-                    .smooth(true)
+                    .smooth(t.corners == Corners::Round)
                     .legend(false)
             };
             let chart = chart.size((r.width - 8.0).max(1.0), (r.height - top - 4.0).max(1.0));
@@ -1211,12 +1171,12 @@ fn paint_node(
                 "danger" => (t.bad.as_str(), t.on_accent.as_str()),
                 _ => (t.accent.as_str(), t.on_accent.as_str()),
             };
-            rect(svg, r, r.height / 2.0, fill);
+            shape::raised(svg, t, r, r.height / 2.0, fill, 0.5);
             // Armed (waiting for the confirming press): fade to the warning
             // colour, and show the `confirm` text.
             let ink = if view.armed > 0.0 && variant != "danger" {
                 let _ = write!(svg, "<g opacity=\"{:.3}\">", view.armed.clamp(0.0, 1.0));
-                rect(svg, r, r.height / 2.0, &t.bad);
+                shape::fill(svg, t, r, r.height / 2.0, &t.bad);
                 svg.push_str("</g>");
                 if view.armed > 0.5 {
                     t.on_accent.as_str()
@@ -1228,7 +1188,10 @@ fn paint_node(
             };
             let label = crate::interact::button_label(node);
             let has_icon = !s("icon").is_empty();
-            let content_w = text_width(label, 14.0) * 1.2 + if has_icon { 24.0 } else { 0.0 };
+            let face = &t.faces.label;
+            let glyph = 14.0 * face.scale * face.width.max(0.56) * 1.2;
+            let content_w =
+                label.chars().count() as f64 * glyph + if has_icon { 24.0 } else { 0.0 };
             let mut x = r.x + (r.width - content_w) / 2.0;
             if has_icon {
                 icon(
@@ -1242,13 +1205,24 @@ fn paint_node(
                 );
                 x += 24.0;
             }
-            text(svg, x, r.y + r.height / 2.0 + 5.0, 14.0, 700, ink, label);
+            text_in(
+                svg,
+                face,
+                "start",
+                x,
+                r.y + r.height / 2.0 + 5.0,
+                14.0,
+                700,
+                ink,
+                label,
+            );
         }
         Kind::RowItem => {
             let mut x = r.x + 12.0;
             if !s("icon").is_empty() {
-                rect(
+                shape::fill(
                     svg,
+                    t,
                     Rect::new(x, r.y + (r.height - 32.0) / 2.0, 32.0, 32.0),
                     9.0,
                     &t.surface_alt,
@@ -1279,8 +1253,10 @@ fn paint_node(
                 .clone()
                 .or_else(|| view.number.map(|_| shown_number(node, view)));
             if let Some(v) = trailing {
-                text_end(
+                text_in(
                     svg,
+                    &t.faces.number,
+                    "end",
                     r.right() - 14.0,
                     r.y + r.height / 2.0 + 5.0,
                     13.0,
@@ -1313,8 +1289,9 @@ fn paint_node(
                 s("label"),
             );
             let track = Rect::new(r.right() - 46.0, r.y + (r.height - 26.0) / 2.0, 46.0, 26.0);
-            rect(
+            shape::fill(
                 svg,
+                t,
                 track,
                 13.0,
                 if on { &t.accent } else { &t.surface_alt },
@@ -1324,18 +1301,27 @@ fn paint_node(
             } else {
                 track.x + 13.0
             };
-            let _ = write!(
+            let knob = if on { &t.on_accent } else { &t.muted };
+            shape::dot(
                 svg,
-                r#"<circle cx="{knob_x:.1}" cy="{:.1}" r="10" fill="{}"/>"#,
+                t,
+                knob_x,
                 track.y + 13.0,
-                if on { &t.on_accent } else { &t.muted }
+                if t.corners == Corners::Round {
+                    10.0
+                } else {
+                    8.0
+                },
+                &format!(r#"fill="{knob}""#),
             );
         }
         Kind::Slider | Kind::Stepper => {
             let f = fraction(node, view);
             text(svg, r.x, r.y + 14.0, 13.0, 500, &t.text, s("label"));
-            text_end(
+            text_in(
                 svg,
+                &t.faces.number,
+                "end",
                 r.right(),
                 r.y + 14.0,
                 13.0,
@@ -1345,20 +1331,28 @@ fn paint_node(
             );
             if kind == Kind::Slider {
                 let track = Rect::new(r.x, r.bottom() - 12.0, r.width, 6.0);
-                rect(svg, track, 3.0, &t.surface_alt);
-                rect(
+                shape::fill(svg, t, track, 3.0, &t.surface_alt);
+                shape::fill(
                     svg,
+                    t,
                     Rect::new(track.x, track.y, track.width * f, 6.0),
                     3.0,
                     &t.accent,
                 );
-                let _ = write!(
+                shape::dot(
                     svg,
-                    r#"<circle cx="{:.1}" cy="{:.1}" r="9" fill="{}" stroke="{}" stroke-width="3"/>"#,
+                    t,
                     track.x + track.width * f,
                     track.y + 3.0,
-                    t.surface,
-                    t.accent
+                    if t.corners == Corners::Round {
+                        9.0
+                    } else {
+                        8.0
+                    },
+                    &format!(
+                        r#"fill="{}" stroke="{}" stroke-width="3""#,
+                        t.surface, t.accent
+                    ),
                 );
             }
         }
@@ -1370,14 +1364,14 @@ fn paint_node(
                 .map(|a| a.iter().filter_map(Json::as_str).collect())
                 .unwrap_or_default();
             let selected = view.text.clone().unwrap_or_default();
-            rect(svg, r, r.height / 2.0, &t.surface_alt);
+            shape::fill(svg, t, r, r.height / 2.0, &t.surface_alt);
             let n = items.len().max(1) as f64;
             let w = r.width / n;
             for (i, item) in items.iter().enumerate() {
                 let cell = Rect::new(r.x + w * i as f64 + 3.0, r.y + 3.0, w - 6.0, r.height - 6.0);
                 let active = *item == selected;
                 if active {
-                    rect(svg, cell, cell.height / 2.0, &t.surface);
+                    shape::fill(svg, t, cell, cell.height / 2.0, &t.surface);
                 }
                 text_mid(
                     svg,
@@ -1396,7 +1390,7 @@ fn paint_node(
                 Kind::Toast => t.accent.as_str(),
                 _ => t.muted.as_str(),
             };
-            rect(svg, r, t.radius, &t.surface);
+            shape::raised(svg, t, r, t.radius, &t.surface, 1.0);
             let _ = write!(
                 svg,
                 r#"<rect x="{:.1}" y="{:.1}" width="4" height="{:.1}" rx="2" fill="{color}"/>"#,
@@ -1423,19 +1417,23 @@ fn paint_node(
             );
         }
         Kind::CodePreview | Kind::Terminal => {
-            rect(svg, r, 10.0, "#0b0f17");
+            shape::raised(svg, t, r, 10.0, &t.code_background, 1.0);
             let content = view.text.clone().unwrap_or_else(|| s("content").to_owned());
             for (i, line) in content
                 .lines()
                 .take(((r.height - 16.0) / 18.0).max(0.0) as usize)
                 .enumerate()
             {
-                let _ = write!(
+                text_in(
                     svg,
-                    r##"<text x="{:.1}" y="{:.1}" font-size="13" font-family="DejaVu Sans Mono, monospace" fill="#c9d4ea">{}</text>"##,
+                    &t.faces.code,
+                    "start",
                     r.x + 14.0,
                     r.y + 24.0 + i as f64 * 18.0,
-                    esc(line)
+                    13.0,
+                    400,
+                    &t.code_text,
+                    line,
                 );
             }
         }
@@ -1456,28 +1454,3 @@ fn paint_node(
 mod scene;
 #[cfg(feature = "motion")]
 pub use scene::Scene;
-
-#[cfg(test)]
-mod drawing_tests {
-    use super::{point_on_outline, Rect};
-
-    #[test]
-    fn the_pen_walks_the_outline_clockwise() {
-        let r = Rect::new(0.0, 0.0, 100.0, 40.0);
-        let close = |(x, y): (f64, f64), (ex, ey): (f64, f64)| {
-            assert!(
-                (x - ex).abs() < 1e-6 && (y - ey).abs() < 1e-6,
-                "({x}, {y}) != ({ex}, {ey})"
-            );
-        };
-        // Square corners: the perimeter is 280.
-        close(point_on_outline(r, 0.0, 0.0), (0.0, 0.0));
-        close(point_on_outline(r, 0.0, 100.0), (100.0, 0.0));
-        close(point_on_outline(r, 0.0, 140.0), (100.0, 40.0));
-        close(point_on_outline(r, 0.0, 240.0), (0.0, 40.0));
-        // Rounded: start after the corner, and pass through the arc.
-        close(point_on_outline(r, 10.0, 0.0), (10.0, 0.0));
-        let quarter = std::f64::consts::FRAC_PI_2 * 10.0;
-        close(point_on_outline(r, 10.0, 80.0 + quarter), (100.0, 10.0));
-    }
-}
