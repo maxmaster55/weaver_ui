@@ -105,6 +105,7 @@ console.log(patch.operations.length); // e.g. 2: a new title, one more value
 | `Document.fromJson(textOrObject, { catalog })` | Parse and validate. `catalog: "desktop"` allows bigger trees. |
 | `doc.apply(patch)` / `doc.set(id, prop, value)` | Change it atomically. |
 | `doc.diff(next)` / `doc.update(next)` | The smallest patch to a whole new document, or apply it. |
+| `doc.undo()` / `doc.redo()` / `doc.canUndo` / `doc.canRedo` | Every change made through `doc` is an undo step; typing into one input or dragging one slider is a single step. `mount` binds Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. |
 | `doc.node(id)` / `doc.toJson()` / `doc.revision` | Read it. |
 | `doc.press(id)` / `doc.press({x, y}, {width, height})` | Press by id or by point. Returns `{ type: "none" \| "changed" \| "command" }`. |
 | `doc.setValue(id, value)` | Set a control's value as a user would. |

@@ -85,6 +85,33 @@ export class Document {
     return JSON.parse(patch);
   }
 
+  /**
+   * Undo the last change made through this object (a patch, a press, a
+   * key, a value). Typing into one input, or dragging one slider, undoes as
+   * a single step. Returns the patch applied, or `null` if there was
+   * nothing to undo.
+   */
+  undo() {
+    const patch = this.raw.undo();
+    return patch === undefined ? null : JSON.parse(patch);
+  }
+
+  /** Redo the last undone change. Returns the patch applied, or `null`. */
+  redo() {
+    const patch = this.raw.redo();
+    return patch === undefined ? null : JSON.parse(patch);
+  }
+
+  /** Whether `undo()` would do something. */
+  get canUndo() {
+    return this.raw.canUndo;
+  }
+
+  /** Whether `redo()` would do something. */
+  get canRedo() {
+    return this.raw.canRedo;
+  }
+
   /** Set one prop on one node. */
   set(nodeId, prop, value) {
     this.raw.setProp(nodeId, prop, JSON.stringify(value));
@@ -221,7 +248,8 @@ export class Scene {
  *
  * Options: `width`, `height` (default: the element's size), `theme`,
  * `signals`, `onCommand({ command, args })` for buttons, and
- * `onChange(doc)` after a local change such as a toggle.
+ * `onChange(doc)` after a local change such as a toggle, or an undo
+ * (Ctrl/Cmd+Z) or redo (Ctrl/Cmd+Shift+Z, Ctrl+Y).
  */
 export function mount(element, doc, options = {}) {
   const width = options.width ?? (element.clientWidth || 640);
@@ -276,7 +304,19 @@ export function mount(element, doc, options = {}) {
     update();
   };
   const onKey = (event) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z or Ctrl+Y redoes.
+    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+      const key = event.key.toLowerCase();
+      const redo = key === "y" || (key === "z" && event.shiftKey);
+      if (key !== "z" && key !== "y") return;
+      const patch = redo ? current.redo() : current.undo();
+      if (!patch) return;
+      event.preventDefault();
+      options.onChange?.(current);
+      update();
+      return;
+    }
+    if (event.altKey) return;
     const reply = current.key(focused, event.key, { shift: event.shiftKey });
     setFocus(reply.focus);
     if (!reply.handled) return;

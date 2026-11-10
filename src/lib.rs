@@ -54,6 +54,7 @@ mod diff;
 mod document;
 mod error;
 mod focus;
+mod history;
 mod input;
 mod interact;
 mod json;
@@ -73,6 +74,7 @@ pub use catalog::{kind_of, Catalog, Component, Kind, Limits};
 pub use document::{document_json, parse_document, Document};
 pub use error::{Error, Result};
 pub use focus::{Focus, Key};
+pub use history::{History, DEFAULT_HISTORY_LIMIT};
 pub use interact::{Action, Activation, HitRegion};
 pub use json::{parse_json, Json};
 pub use node::{has_binding, Node};
@@ -87,8 +89,8 @@ pub use validate::MAX_LITERAL_SERIES;
 /// Everything you need in one import: `use weaver_genui::prelude::*;`.
 pub mod prelude {
     pub use crate::{
-        Action, Activation, Catalog, Component, DataQuality, Document, Error, Focus, Json, Key,
-        Kind, Limits, Node, Patch, SignalValue, Signals,
+        Action, Activation, Catalog, Component, DataQuality, Document, Error, Focus, History, Json,
+        Key, Kind, Limits, Node, Patch, SignalValue, Signals,
     };
 }
 

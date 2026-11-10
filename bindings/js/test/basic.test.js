@@ -132,3 +132,27 @@ test("diff and update turn a whole new document into a small patch", () => {
   assert.deepEqual(doc.toJson().root, Document.fromJson(next).toJson().root);
   assert.equal(doc.revision, 2);
 });
+
+test("undo and redo step through changes, typing as one step", () => {
+  const doc = Document.fromJson(source);
+  assert.equal(doc.canUndo, false);
+  doc.press("wifi");
+  assert.equal(doc.node("wifi").props.value, true);
+  doc.set("title", "title", "Renamed");
+  assert.ok(doc.undo());
+  assert.equal(doc.node("title").props.title, "Server");
+  doc.undo();
+  assert.equal(doc.node("wifi").props.value, false);
+  assert.equal(doc.undo(), null);
+  doc.redo();
+  doc.redo();
+  assert.equal(doc.node("title").props.title, "Renamed");
+  assert.equal(doc.canRedo, false);
+
+  const form = Document.fromJson({ version: "1.0", document_id: "f", revision: 1,
+    root: { id: "name", type: "input", props: { label: "Name" } } });
+  for (const key of "hey") form.key("name", key);
+  assert.equal(form.node("name").props.value, "hey");
+  form.undo();
+  assert.equal(form.node("name").props.value ?? "", "");
+});

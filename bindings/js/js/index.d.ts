@@ -45,6 +45,12 @@ export class Document {
   diff(next: string | object): Patch;
   /** Apply `diff(next)` and return that patch. */
   update(next: string | object): Patch;
+  /** Undo the last change; typing into one control undoes as one step. */
+  undo(): Patch | null;
+  /** Redo the last undone change. */
+  redo(): Patch | null;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
   set(nodeId: string, prop: string, value: Json): this;
   node(id: string): any | undefined;
   press(nodeId: string): Activation;

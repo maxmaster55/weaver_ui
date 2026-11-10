@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 use weaver_genui::layout::DocumentLayout;
 use weaver_genui::render::{self, SvgRenderer};
-use weaver_genui::{Activation, Catalog, Focus, Json, Key, Patch, SignalType, SignalValue};
+use weaver_genui::{
+    Activation, Catalog, Focus, History, Json, Key, Patch, SignalType, SignalValue,
+};
 
 type Values = BTreeMap<String, Json>;
 
@@ -52,6 +54,8 @@ pub fn catalog_prompt(catalog: Option<String>) -> String {
 #[wasm_bindgen]
 pub struct Document {
     inner: weaver_genui::Document,
+    /// Every change made through these methods is one undo step.
+    history: History,
 }
 
 #[wasm_bindgen]
@@ -63,7 +67,10 @@ impl Document {
         let inner =
             weaver_genui::Document::from_json_with(json, catalog_named(catalog)).map_err(js_err)?;
         inner.validate().map_err(js_err)?;
-        Ok(Document { inner })
+        Ok(Document {
+            inner,
+            history: History::new(),
+        })
     }
 
     /// The document as JSON text.
@@ -83,7 +90,7 @@ impl Document {
     #[wasm_bindgen(js_name = applyPatch)]
     pub fn apply_patch(&mut self, json: &str) -> Result<(), JsError> {
         let patch = Patch::from_json(json).map_err(js_err)?;
-        self.inner.apply(patch).map_err(js_err)
+        self.history.apply(&mut self.inner, patch).map_err(js_err)
     }
 
     /// The patch (as JSON text) that turns this document into the document
@@ -98,7 +105,7 @@ impl Document {
     pub fn set_prop(&mut self, node_id: &str, prop: &str, value_json: &str) -> Result<(), JsError> {
         let value = parse(value_json)?;
         let patch = self.inner.patch("set").set(node_id, prop, value);
-        self.inner.apply(patch).map_err(js_err)
+        self.history.apply(&mut self.inner, patch).map_err(js_err)
     }
 
     /// One node as JSON text, or `undefined`.
@@ -108,8 +115,8 @@ impl Document {
 
     /// Press a node by id. Returns the activation as JSON text.
     pub fn press(&mut self, node_id: &str) -> Result<String, JsError> {
-        self.inner
-            .press(node_id)
+        self.history
+            .edit(&mut self.inner, |doc| doc.press(node_id))
             .map(activation_json)
             .map_err(js_err)
     }
@@ -119,8 +126,8 @@ impl Document {
     #[wasm_bindgen(js_name = pressAt)]
     pub fn press_at(&mut self, width: f64, height: f64, x: f64, y: f64) -> Result<String, JsError> {
         let layout = self.inner.layout(width, height);
-        self.inner
-            .press_at(&layout, x, y)
+        self.history
+            .edit(&mut self.inner, |doc| doc.press_at(&layout, x, y))
             .map(activation_json)
             .map_err(js_err)
     }
@@ -166,7 +173,21 @@ impl Document {
                 return Ok(reply(None, false, Activation::None));
             }
         }
-        let activation = focus.key(&mut self.inner, key).map_err(js_err)?;
+        // Typing and arrow presses on one control undo together; a press
+        // (Enter or Space) is a step of its own.
+        let group = match (&focused, key) {
+            (_, Key::Enter | Key::Space) | (None, _) => None,
+            (Some(id), _) => Some(format!("key:{id}")),
+        };
+        let activation = match group {
+            Some(group) => self
+                .history
+                .edit_grouped(&mut self.inner, &group, |doc| focus.key(doc, key)),
+            None => self
+                .history
+                .edit(&mut self.inner, |doc| focus.key(doc, key)),
+        }
+        .map_err(js_err)?;
         // Navigation keys are ours while a control has focus; a typed
         // character only counts if it changed something, so page
         // shortcuts keep working on other controls.
@@ -202,7 +223,37 @@ impl Document {
     #[wasm_bindgen(js_name = setValue)]
     pub fn set_value(&mut self, node_id: &str, value_json: &str) -> Result<(), JsError> {
         let value = parse(value_json)?;
-        self.inner.set_value(node_id, value).map_err(js_err)
+        // Dragging a slider sends many values; they undo as one step.
+        let group = format!("value:{node_id}");
+        self.history
+            .edit_grouped(&mut self.inner, &group, |doc| doc.set_value(node_id, value))
+            .map_err(js_err)
+    }
+
+    /// Step back. Returns the patch applied (JSON text), or `undefined`
+    /// when there is nothing to undo.
+    pub fn undo(&mut self) -> Result<Option<String>, JsError> {
+        let patch = self.history.undo(&mut self.inner).map_err(js_err)?;
+        Ok(patch.map(|p| p.to_json()))
+    }
+
+    /// Step forward after an undo. Returns the patch applied (JSON text),
+    /// or `undefined` when there is nothing to redo.
+    pub fn redo(&mut self) -> Result<Option<String>, JsError> {
+        let patch = self.history.redo(&mut self.inner).map_err(js_err)?;
+        Ok(patch.map(|p| p.to_json()))
+    }
+
+    /// Whether `undo` would do something.
+    #[wasm_bindgen(getter, js_name = canUndo)]
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    /// Whether `redo` would do something.
+    #[wasm_bindgen(getter, js_name = canRedo)]
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
     }
 
     /// Node rectangles for a `width × height` area, as JSON text:

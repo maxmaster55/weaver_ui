@@ -34,7 +34,7 @@ built-in animated SVG renderer.
 [Install](#install) · [A document in 20 lines](#a-document-in-20-lines) ·
 [Models](#generate-it-with-a-model) · [Live data](#live-data) ·
 [Draw it](#draw-it) · [Tables](#tables) ·
-[Keyboard and text input](#keyboard-and-text-input) ·
+[Keyboard and text input](#keyboard-and-text-input) · [Undo](#undo-and-redo) ·
 [JavaScript](#javascript-and-typescript) · [Components](#components)
 
 ## Install
@@ -326,6 +326,26 @@ the ring.
 <p align="center">
   <img src="assets/focus.gif" width="520" alt="A focus ring moving through a settings panel: a toggle flips on, a brightness slider steps up, a scale choice moves to 150%, then focus lands on the buttons">
 </p>
+
+### Undo and redo
+
+Wrap changes in a `History` and step back and forth. Undo is itself a
+patch (from `diff`), so the revision moves on and the renderer animates the
+step back. `edit_grouped` makes a run of keystrokes one step.
+
+```rust
+use weaver_genui::prelude::*;
+
+let mut doc = Document::new("d", Node::new("name", "input").prop("label", "Name").prop("value", ""));
+let (mut history, mut focus) = (History::new(), Focus::new());
+focus.set("name");
+for c in "Ada".chars() {
+    history.edit_grouped(&mut doc, "name", |doc| focus.key(doc, Key::Char(c)))?;
+}
+history.undo(&mut doc)?; // the whole word goes
+assert_eq!(doc.node("name").unwrap().str_prop("value"), Some(""));
+# Ok::<(), weaver_genui::Error>(())
+```
 
 ## JavaScript and TypeScript
 
