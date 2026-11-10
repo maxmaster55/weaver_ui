@@ -156,6 +156,11 @@ pub(crate) struct View {
     /// For a button waiting for confirmation: how far it has turned to its
     /// warning colour (0 = normal, 1 = armed).
     pub armed: f64,
+    /// For a dialog: how open it is (0 = hidden, 1 = shown), which fades
+    /// the page behind it and the dialog itself.
+    pub open: f64,
+    /// For a dialog: its scale while it springs in (1 = full size).
+    pub scale: f64,
 }
 
 /// Renders documents to SVG strings.
@@ -238,6 +243,19 @@ impl SvgRenderer {
         );
         let mut order = 0usize;
         paint_node(doc, &doc.root, views, t, &mut svg, &mut order);
+        // Dialogs float over the page, in tree order.
+        for dialog in doc.nodes().filter(|n| doc.kind_of(n) == Kind::Dialog) {
+            paint_dialog(
+                doc,
+                dialog,
+                views,
+                t,
+                &mut svg,
+                &mut order,
+                self.width,
+                self.height,
+            );
+        }
         if let Some(ring) = ring.filter(|r| r.opacity > 0.001) {
             let r = ring.rect;
             let _ = write!(
@@ -307,6 +325,11 @@ pub(crate) fn static_views(
         }
         if crate::interact::is_armed(node) {
             view.armed = 1.0;
+        }
+        if kind == Kind::Dialog {
+            let open = crate::dialog::is_open(doc, node);
+            view.open = if open { 1.0 } else { 0.0 };
+            view.scale = if open { 1.0 } else { DIALOG_CLOSED_SCALE };
         }
         if kind == Kind::Table {
             let order = crate::table::display_order(node);
@@ -602,6 +625,72 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
             }
         }
     }
+}
+
+/// How small a closed dialog is: it springs from here to full size.
+pub(crate) const DIALOG_CLOSED_SCALE: f64 = 0.92;
+
+/// A dialog over a dimmed page, scaled about its centre while it springs
+/// in or out.
+#[allow(clippy::too_many_arguments)]
+fn paint_dialog(
+    doc: &Document,
+    dialog: &Node,
+    views: &BTreeMap<String, View>,
+    t: &Theme,
+    svg: &mut String,
+    order: &mut usize,
+    width: f64,
+    height: f64,
+) {
+    let Some(view) = views.get(&dialog.id) else {
+        return;
+    };
+    let open = view.open.clamp(0.0, 1.0);
+    if open < 0.001 {
+        return;
+    }
+    let _ = write!(
+        svg,
+        r#"<rect class="scrim" width="{width}" height="{height}" fill="{}" opacity="{:.3}"/>"#,
+        t.background,
+        0.7 * open
+    );
+    let r = view.rect;
+    let (cx, cy) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+    let _ = write!(
+        svg,
+        r#"<g class="dialog" opacity="{open:.3}" transform="translate({cx:.1} {cy:.1}) scale({:.4}) translate({:.1} {:.1})">"#,
+        view.scale, -cx, -cy
+    );
+    // A soft shadow below and a hairline edge lift the dialog off the page.
+    let _ = write!(
+        svg,
+        r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="black" opacity="0.28"/>"#,
+        r.x,
+        r.y + 10.0,
+        r.width,
+        r.height,
+        t.radius + 4.0
+    );
+    let _ = write!(
+        svg,
+        r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="{}" stroke="{}"/>"#,
+        r.x,
+        r.y,
+        r.width,
+        r.height,
+        t.radius + 4.0,
+        t.surface,
+        t.surface_alt
+    );
+    let title = dialog.str_prop("title").unwrap_or("");
+    let title = fit(title, r.width - 40.0, 18.0);
+    text(svg, r.x + 20.0, r.y + 34.0, 18.0, 700, &t.text, &title);
+    for child in &dialog.children {
+        paint_node(doc, child, views, t, svg, order);
+    }
+    svg.push_str("</g>");
 }
 
 fn paint_node(
@@ -1124,11 +1213,13 @@ fn paint_node(
                 );
             }
         }
-        Kind::PinControl | Kind::Unknown => {}
+        Kind::PinControl | Kind::Unknown | Kind::Dialog => {}
     }
     svg.push_str("</g>");
     for child in &node.children {
-        paint_node(doc, child, views, t, svg, order);
+        if doc.kind_of(child) != Kind::Dialog {
+            paint_node(doc, child, views, t, svg, order);
+        }
     }
 }
 

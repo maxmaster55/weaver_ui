@@ -142,6 +142,16 @@ fn actions(node: &Node, kind: Kind) -> Result<()> {
                     ));
                 }
             }
+            "open_dialog" | "close_dialog" => {
+                let target = action.get("target");
+                let ok = match target {
+                    None => action_kind == "close_dialog",
+                    Some(t) => t.as_str().is_some_and(|t| !t.is_empty() && t.len() <= 128),
+                };
+                if !ok {
+                    return Err(invalid(node, "a dialog action needs a target dialog id"));
+                }
+            }
             other => {
                 return Err(invalid(node, format_args!("unknown action kind {other:?}")));
             }
@@ -155,6 +165,7 @@ pub(crate) fn local_value_allowed(kind: Kind, property: &str, value: &Json) -> b
     match (kind, property, value) {
         (Kind::Toggle, "value" | "on", Json::Bool(_)) => true,
         (Kind::Action, "armed", Json::Bool(_)) => true,
+        (Kind::Dialog, "open", Json::Bool(_)) => true,
         (Kind::Input, "value", Json::Str(_)) => true,
         (Kind::Tabs | Kind::Choice, "selected", Json::Str(_)) => true,
         (Kind::Slider | Kind::Stepper, "value", Json::Num(number)) => number.is_finite(),

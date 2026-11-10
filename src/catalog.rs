@@ -65,6 +65,7 @@ pub enum Kind {
     PinControl,
     Table,
     Input,
+    Dialog,
     /// A component with no built-in behaviour.
     Unknown,
 }
@@ -82,6 +83,7 @@ impl Kind {
                 | Kind::List
                 | Kind::ActionGroup
                 | Kind::QuickActions
+                | Kind::Dialog
         )
     }
 
@@ -262,6 +264,7 @@ const STANDARD: &[Entry] = &[
     ("badge", Kind::SourceBadge, false, &[]),
     ("table", Kind::Table, false, &["columns"]),
     ("input", Kind::Input, false, &["label"]),
+    ("dialog", Kind::Dialog, true, &["title"]),
     // WUI v1 circular-display profile.
     ("watch_page", Kind::Page, true, &[]),
     ("watch_header", Kind::Header, false, &["title"]),

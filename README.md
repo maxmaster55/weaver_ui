@@ -35,7 +35,7 @@ built-in animated SVG renderer.
 [Install](#install) · [A document in 20 lines](#a-document-in-20-lines) ·
 [Models](#generate-it-with-a-model) · [Live data](#live-data) ·
 [Draw it](#draw-it) · [Tables](#tables) ·
-[Keyboard and text input](#keyboard-and-text-input) · [Undo](#undo-and-redo) ·
+[Keyboard and text input](#keyboard-and-text-input) · [Dialogs](#dialogs) · [Undo](#undo-and-redo) ·
 [JavaScript](#javascript-and-typescript) · [Components](#components)
 
 ## Install
@@ -377,6 +377,32 @@ let mut doc = Document::new("d", Node::new("wipe", "button")
     .on_press(Action::command("delete_all")));
 assert_eq!(doc.press("wipe")?, Activation::Changed); // asks first
 assert!(matches!(doc.press("wipe")?, Activation::Command { .. }));
+# Ok::<(), weaver_genui::Error>(())
+```
+
+### Dialogs
+
+A `dialog` is a container with a `title` that stays hidden until a button
+opens it (`Action::open_dialog(id)`, or `open_dialog` in JSON). While it is
+open it is modal: Tab stays inside it, Escape or a `close_dialog` button
+closes it, and so does pressing the dimmed page around it. The page fades
+back and the dialog springs in.
+
+<p align="center">
+  <img src="assets/dialog.gif" width="620" alt="The page dims, a Delete weaver-site? dialog springs in, the focus ring moves between Cancel and Delete, and Escape closes it">
+</p>
+
+```rust
+use weaver_genui::prelude::*;
+
+let mut doc = Document::new("d", Node::new("page", "page")
+    .child(Node::new("about", "button").prop("label", "About").on_press(Action::open_dialog("info")))
+    .child(Node::new("info", "dialog").prop("title", "About")
+        .child(Node::new("ok", "button").prop("label", "OK").on_press(Action::CloseDialog))));
+doc.press("about")?;
+assert_eq!(doc.focus_order(), ["ok"]); // modal
+Focus::new().key(&mut doc, Key::Escape)?;
+assert!(doc.open_dialog().is_none());
 # Ok::<(), weaver_genui::Error>(())
 ```
 

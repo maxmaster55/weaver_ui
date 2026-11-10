@@ -171,3 +171,19 @@ test("a streamed reply shows nodes as they complete", async () => {
   assert.equal(counts.at(-1), 5);
   assert.equal(stream.finish().node("restart").props.label, "Restart");
 });
+
+test("dialogs open from a button, trap focus and close on Escape", () => {
+  const doc = Document.fromJson({ version: "1.0", document_id: "d", revision: 1,
+    root: { id: "page", type: "page", children: [
+      { id: "about", type: "button", props: { label: "About" },
+        actions: [{ on: "press", action: { kind: "open_dialog", target: "info" } }] },
+      { id: "info", type: "dialog", props: { title: "About" }, children: [
+        { id: "ok", type: "button", props: { label: "OK" },
+          actions: [{ on: "press", action: { kind: "close_dialog" } }] } ] } ] } });
+  assert.deepEqual(doc.focusOrder(), ["about"]);
+  doc.press("about");
+  assert.deepEqual(doc.focusOrder(), ["ok"]);
+  const reply = doc.key("ok", "Escape");
+  assert.equal(reply.activation.type, "changed");
+  assert.equal(doc.node("info").props.open, false);
+});

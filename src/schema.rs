@@ -140,6 +140,7 @@ pub fn describe(kind: Kind) -> &'static str {
         Kind::PinControl => "a PIN entry pad",
         Kind::Table => "rows of data under column headers; the user can sort by a column",
         Kind::Input => "a one-line text field; Enter runs its press action with args.value",
+        Kind::Dialog => "a modal window over the page, hidden until a button opens it",
         Kind::Unknown => "a custom component",
     }
 }
@@ -160,6 +161,10 @@ pub fn props_of(kind: Kind) -> &'static [PropSpec] {
             p!("tone", OneOf(TONES), "colour of the chip"),
         ],
         Kind::Panel => &[p!("title", Text, "a heading inside the card")],
+        Kind::Dialog => &[
+            p!("title", Text, "the dialog's heading"),
+            p!("open", Bool, "shown now (usually false; a button opens it)"),
+        ],
         Kind::Text => &[p!("content", Text, "the text")],
         Kind::Value => &[
             p!("label", Text, "what the number is"),
@@ -410,6 +415,21 @@ fn action_schema() -> Json {
             .with("value", Json::object()),
         &["kind", "property", "value"],
     );
+    let open = kind(
+        "open_dialog",
+        Json::object().with(
+            "target",
+            Json::object()
+                .with("type", "string")
+                .with("description", "the id of a dialog"),
+        ),
+        &["kind", "target"],
+    );
+    let close = kind(
+        "close_dialog",
+        Json::object().with("target", Json::object().with("type", "string")),
+        &["kind"],
+    );
     Json::object().with("type", "array").with(
         "items",
         Json::object()
@@ -420,7 +440,8 @@ fn action_schema() -> Json {
                     .with("on", Json::object().with("const", "press"))
                     .with(
                         "action",
-                        Json::object().with("oneOf", Json::Arr(vec![command, toggle, set])),
+                        Json::object()
+                            .with("oneOf", Json::Arr(vec![command, toggle, set, open, close])),
                     ),
             )
             .with("required", strings(["on", "action"]))
@@ -512,7 +533,9 @@ impl Catalog {
              \"actions\": [{\"on\": \"press\", \"action\": ACTION}]}\n\
              ACTION = {\"kind\": \"invoke_registered_command\", \"command_id\": \"...\"} \
              | {\"kind\": \"toggle_local\"} \
-             | {\"kind\": \"set_local_property\", \"property\": \"value\", \"value\": ...}\n",
+             | {\"kind\": \"set_local_property\", \"property\": \"value\", \"value\": ...} \
+             | {\"kind\": \"open_dialog\", \"target\": \"dialog id\"} \
+             | {\"kind\": \"close_dialog\"}\n",
         );
         let _ = writeln!(
             out,

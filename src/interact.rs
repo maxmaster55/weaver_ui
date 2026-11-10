@@ -48,6 +48,10 @@ pub enum Action {
         /// The value to write.
         value: Json,
     },
+    /// Open the `dialog` with this id.
+    OpenDialog(String),
+    /// Close the dialog this node is in.
+    CloseDialog,
 }
 
 impl Action {
@@ -75,6 +79,11 @@ impl Action {
         }
     }
 
+    /// Open the dialog `id`.
+    pub fn open_dialog(id: impl Into<String>) -> Self {
+        Action::OpenDialog(id.into())
+    }
+
     pub(crate) fn to_json(&self) -> Json {
         match self {
             Action::Command { id, args } => {
@@ -91,6 +100,10 @@ impl Action {
                 .with("kind", "set_local_property")
                 .with("property", property)
                 .with("value", value.clone()),
+            Action::OpenDialog(target) => Json::object()
+                .with("kind", "open_dialog")
+                .with("target", target),
+            Action::CloseDialog => Json::object().with("kind", "close_dialog"),
         }
     }
 }
@@ -302,6 +315,19 @@ impl Document {
                     return self
                         .set_local_property(node_id, property, value)
                         .map(|_| Activation::Changed);
+                }
+                "open_dialog" | "close_dialog" => {
+                    let open = action.get("kind").and_then(Json::as_str) == Some("open_dialog");
+                    let target = match action.get("target").and_then(Json::as_str) {
+                        Some(target) => target.to_owned(),
+                        None => self
+                            .dialog_of(node_id)
+                            .ok_or_else(|| {
+                                Error::BadPatch(format!("{node_id:?} is not in a dialog"))
+                            })?
+                            .to_owned(),
+                    };
+                    return self.show_dialog(&target, open);
                 }
                 _ => return Ok(Activation::None),
             }

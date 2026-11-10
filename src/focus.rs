@@ -58,7 +58,8 @@ pub enum Key {
     Char(char),
     /// Delete the last character of a text input.
     Backspace,
-    /// Cancel: disarm a button waiting for confirmation.
+    /// Cancel: disarm a button waiting for confirmation, or close the
+    /// dialog on top.
     Escape,
 }
 
@@ -102,6 +103,7 @@ impl Document {
     pub fn focus_order(&self) -> Vec<&str> {
         self.nodes()
             .filter(|node| self.kind_of(node).is_interactive() || node.actions.is_some())
+            .filter(|node| self.is_reachable(&node.id))
             .map(|node| node.id.as_str())
             .collect()
     }
@@ -148,11 +150,17 @@ impl Focus {
                 doc.disarm(None)?;
                 Ok(Activation::None)
             }
-            Key::Escape => Ok(if doc.disarm(None)? {
-                Activation::Changed
-            } else {
-                Activation::None
-            }),
+            // Escape cancels a pending confirmation first, then closes the
+            // dialog on top.
+            Key::Escape => {
+                if doc.disarm(None)? {
+                    return Ok(Activation::Changed);
+                }
+                match doc.open_dialog().map(|d| d.id.clone()) {
+                    Some(id) => doc.show_dialog(&id, false),
+                    None => Ok(Activation::None),
+                }
+            }
             _ => match self.current(doc).map(str::to_owned) {
                 Some(id) => act(doc, &id, key),
                 None => Ok(Activation::None),

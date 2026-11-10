@@ -20,3 +20,4 @@ record tasks && gif tasks tasks tasks.gif
 record table && gif table table table.gif
 record focus && gif focus focus focus.gif
 record confirm && gif confirm confirm confirm.gif
+record dialog && gif dialog dialog dialog.gif

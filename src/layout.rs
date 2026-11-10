@@ -45,14 +45,22 @@ pub type DocumentLayout = BTreeMap<String, Rect>;
 
 impl Document {
     /// Lay the document out in a `width × height` area.
+    ///
+    /// Dialogs are laid out on their own, centred over the page, whether
+    /// they are open or not (so they can animate out where they were).
     pub fn layout(&self, width: f64, height: f64) -> DocumentLayout {
         let mut tree = LayoutTree::new();
         let mut ids = Vec::new();
         let root = build(self, &self.root, &mut tree, &mut ids, None);
         let computed = tree.compute(root, Size::new(width, height));
-        ids.into_iter()
+        let mut out: DocumentLayout = ids
+            .into_iter()
             .map(|(id, node)| (id, computed[node]))
-            .collect()
+            .collect();
+        for dialog in self.nodes().filter(|n| self.kind_of(n) == Kind::Dialog) {
+            out.extend(layout_dialog(self, dialog, width, height));
+        }
+        out
     }
 }
 
@@ -80,6 +88,13 @@ impl Document {
     /// # Ok::<(), weaver_genui::Error>(())
     /// ```
     pub fn press_at(&mut self, layout: &DocumentLayout, x: f64, y: f64) -> Result<Activation> {
+        // Pressing the dimmed page around an open dialog closes it.
+        if let Some(dialog) = self.open_dialog() {
+            if !layout.get(&dialog.id).is_some_and(|r| contains(r, x, y)) {
+                let id = dialog.id.clone();
+                return self.show_dialog(&id, false);
+            }
+        }
         let target = self
             .path_at(layout, x, y)
             .into_iter()
@@ -116,7 +131,8 @@ impl Document {
 
     fn path_at(&self, layout: &DocumentLayout, x: f64, y: f64) -> Vec<&Node> {
         let mut path = Vec::new();
-        let mut current = Some(&self.root);
+        // An open dialog is modal: only it can be hit.
+        let mut current = Some(self.open_dialog().unwrap_or(&self.root));
         while let Some(node) = current {
             if !layout.get(&node.id).is_some_and(|r| contains(r, x, y)) {
                 break;
@@ -126,10 +142,41 @@ impl Document {
                 .children
                 .iter()
                 .rev()
+                .filter(|c| self.kind_of(c) != Kind::Dialog)
                 .find(|c| layout.get(&c.id).is_some_and(|r| contains(r, x, y)));
         }
         path
     }
+}
+
+/// Space a dialog keeps from the edges of the page.
+const DIALOG_MARGIN: f64 = 24.0;
+/// Room above a dialog's content for its title.
+pub(crate) const DIALOG_TITLE: f64 = 44.0;
+
+/// Rectangles for a dialog and its content, centred in `width × height`.
+fn layout_dialog(doc: &Document, dialog: &Node, width: f64, height: f64) -> DocumentLayout {
+    let mut tree = LayoutTree::new();
+    let mut ids = Vec::new();
+    let root = build(doc, dialog, &mut tree, &mut ids, None);
+    let room = Size::new(
+        (width - 2.0 * DIALOG_MARGIN).max(0.0),
+        (height - 2.0 * DIALOG_MARGIN).max(0.0),
+    );
+    let w = dialog
+        .num_prop("width")
+        .unwrap_or(420.0)
+        .clamp(0.0, room.width);
+    let natural = tree.measure(root, Size::new(w, room.height));
+    let h = natural.height.min(room.height);
+    let computed = tree.compute(root, Size::new(w, h));
+    let (x0, y0) = ((width - w) / 2.0, (height - h) / 2.0);
+    ids.into_iter()
+        .map(|(id, node)| {
+            let r = computed[node];
+            (id, Rect::new(r.x + x0, r.y + y0, r.width, r.height))
+        })
+        .collect()
 }
 
 fn contains(r: &Rect, x: f64, y: f64) -> bool {
@@ -149,9 +196,11 @@ fn build(
 ) -> NodeId {
     let kind = doc.kind_of(node);
     let style = style_for(node, kind, parent);
+    // Dialogs float over the page and are laid out on their own.
     let children: Vec<NodeId> = node
         .children
         .iter()
+        .filter(|child| doc.kind_of(child) != Kind::Dialog)
         .map(|child| build(doc, child, tree, ids, Some(kind)))
         .collect();
     let id = tree.node(style, children);
@@ -181,6 +230,12 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
         Kind::Column => Style::column().gap(12.0),
         Kind::Row => Style::row().gap(12.0),
         Kind::Panel => Style::column().padding(16.0).gap(10.0),
+        Kind::Dialog => Style::column()
+            .padding(Insets {
+                top: DIALOG_TITLE + 8.0,
+                ..Insets::all(20.0)
+            })
+            .gap(12.0),
         Kind::List => Style::column(),
         Kind::ActionGroup | Kind::QuickActions => Style::row().gap(8.0),
         Kind::Header => Style::new().content(label_w("title", 22.0), 40.0),

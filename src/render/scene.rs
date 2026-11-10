@@ -128,6 +128,8 @@ pub struct Scene {
     rows: HashMap<String, HashMap<String, Animated<f64>>>,
     /// Buttons fading to and from their armed (confirm) colour.
     armed: HashMap<String, Animated<f64>>,
+    /// Dialogs: how open (a fade, no overshoot) and their scale (a spring).
+    dialogs: HashMap<String, (Animated<f64>, Animated<f64>)>,
     ring: Ring,
     spring: SpringConfig,
     /// Critically damped, for colour and opacity, which must not overshoot.
@@ -150,6 +152,7 @@ impl Scene {
             series: HashMap::new(),
             rows: HashMap::new(),
             armed: HashMap::new(),
+            dialogs: HashMap::new(),
             ring: Ring::new(
                 MotionToken::DefaultSpatial
                     .spring_config()
@@ -271,6 +274,18 @@ impl Scene {
                     .or_insert_with(|| Animated::resting(0.0, fade))
                     .set_target(view.armed);
             }
+            if doc.kind_of(node) == crate::Kind::Dialog {
+                let (fade, spring) = (self.fade, self.spring);
+                let (open, scale) = self.dialogs.entry(id.clone()).or_insert_with(|| {
+                    // A dialog first seen starts where it is.
+                    (
+                        Animated::resting(view.open, fade),
+                        Animated::resting(view.scale, spring),
+                    )
+                });
+                open.set_target(view.open);
+                scale.set_target(view.scale);
+            }
             if let Some(series) = &view.series {
                 let values = self.series.entry(id.clone()).or_default();
                 values.truncate(series.len());
@@ -287,6 +302,7 @@ impl Scene {
         self.series.retain(|id, _| views.contains_key(id));
         self.rows.retain(|id, _| views.contains_key(id));
         self.armed.retain(|id, _| views.contains_key(id));
+        self.dialogs.retain(|id, _| views.contains_key(id));
         self.boxes
             .set_targets(views.iter().map(|(id, v)| (id.clone(), v.rect)));
         self.targets = views;
@@ -317,6 +333,10 @@ impl Scene {
         for a in self.armed.values_mut() {
             a.settle();
         }
+        for (open, scale) in self.dialogs.values_mut() {
+            open.settle();
+            scale.settle();
+        }
         self.ring.settle();
         self.boxes.set_reduced_motion(true);
         self.boxes.set_reduced_motion(self.reduced_motion);
@@ -343,6 +363,10 @@ impl Scene {
         }
         for a in self.armed.values_mut() {
             active |= a.advance(dt);
+        }
+        for (open, scale) in self.dialogs.values_mut() {
+            active |= open.advance(dt);
+            active |= scale.advance(dt);
         }
         active |= self.ring.advance(dt);
         active
@@ -380,6 +404,10 @@ impl Scene {
             }
             if let Some(a) = self.armed.get(id) {
                 view.armed = a.value().clamp(0.0, 1.0);
+            }
+            if let Some((open, scale)) = self.dialogs.get(id) {
+                view.open = open.value().clamp(0.0, 1.0);
+                view.scale = scale.value();
             }
         }
         self.renderer.paint(doc, &views, self.ring.frame())
