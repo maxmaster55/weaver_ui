@@ -36,7 +36,7 @@
 //! By default the crate has no dependencies and draws nothing: renderers map
 //! component kinds to their own visuals. Optional features add more:
 //!
-//! - `layout`: [`Document::layout`] computes a rectangle for every node
+//! - `layout`: `Document::layout` computes a rectangle for every node
 //!   (flexbox and grid, via `weaver-layout`).
 //! - `svg`: `render::SvgRenderer` draws a document to SVG with charts
 //!   (`weaver-charts`) and icons (`weaver-icons`).

@@ -21,7 +21,7 @@
 //! assert!(svg.contains("Hello"));
 //! ```
 //!
-//! With the `motion` feature, [`Scene`](crate::render::Scene) animates
+//! With the `motion` feature, `Scene` animates
 //! between documents: new nodes rise in one after another, moved nodes
 //! spring to their new place and numbers count to their new value.
 
