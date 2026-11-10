@@ -990,7 +990,7 @@ fn paint_node(
             }
             let status = s("status_label");
             if !status.is_empty() {
-                let w = text_width(status, 11.0) + 26.0;
+                let w = crate::layout::chip_width(status, 11.0);
                 let chip = Rect::new(r.right() - w, r.y + 8.0, w, 24.0);
                 let color = tone_color(
                     t,
@@ -1074,7 +1074,7 @@ fn paint_node(
         Kind::Status | Kind::SourceBadge => {
             let label = view.text.clone().unwrap_or_else(|| s("label").to_owned());
             let color = tone_color(t, s("tone"));
-            let w = crate::layout::chip_width(&label).min(r.width);
+            let w = crate::layout::chip_width(&label, 12.0).min(r.width);
             let chip = Rect::new(r.x, r.y, w, r.height);
             rect(svg, chip, r.height / 2.0, &t.surface_alt);
             let _ = write!(
