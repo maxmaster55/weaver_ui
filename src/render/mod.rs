@@ -796,6 +796,8 @@ fn paint_node(
         }
         Kind::Text => {
             let content = view.text.clone().unwrap_or_else(|| s("content").to_owned());
+            // Too long for its box: cut with an ellipsis rather than spill.
+            let content = fit(&content, r.width.max(0.0), 14.0);
             text(svg, r.x, r.y + 15.0, 14.0, 400, &t.muted, &content);
         }
         Kind::Value => {

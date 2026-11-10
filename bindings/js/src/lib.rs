@@ -227,8 +227,9 @@ impl Document {
         // Navigation keys are ours while a control has focus; a typed
         // character only counts if it changed something, so page
         // shortcuts keep working on other controls.
-        let handled = focus.get().is_some()
-            && (activation != Activation::None || !matches!(key, Key::Char(_) | Key::Backspace));
+        // Escape closing a dialog counts even with nothing focused.
+        let handled = activation != Activation::None
+            || (focus.get().is_some() && !matches!(key, Key::Char(_) | Key::Backspace));
         Ok(reply(focus.get(), handled, activation))
     }
 

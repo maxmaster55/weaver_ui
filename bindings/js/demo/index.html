@@ -33,8 +33,9 @@
   <h2>Tables, text input and the keyboard</h2>
   <p class="hint">Click the search field and type, then press <kbd>Enter</kbd>.
     Click a column header to sort. Or <kbd>Tab</kbd> in and use the arrows.
-    "Remove all" asks before it runs (<kbd>Esc</kbd> cancels), and
-    <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</p>
+    "Remove all" asks before it runs (<kbd>Esc</kbd> cancels),
+    <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, and "About" opens a dialog
+    (<kbd>Esc</kbd> or a click outside closes it).</p>
   <div id="services"></div>
 </main>
 <script type="module">
@@ -98,8 +99,17 @@
         actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "filter" } }] },
       { id: "svc", type: "table", props: { columns: ["Service", "Region", "Req/s", "p95 ms"], rows: all,
         align: ["left", "left", "right", "right"], empty: "No services" } },
-      { id: "wipe", type: "button", props: { label: "Remove all", variant: "secondary", confirm: "Really remove all?" },
-        actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "wipe" } }] },
+      { id: "buttons", type: "button_group", children: [
+        { id: "wipe", type: "button", props: { label: "Remove all", variant: "secondary", confirm: "Really remove all?" },
+          actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "wipe" } }] },
+        { id: "about", type: "button", props: { label: "About", variant: "secondary", icon: "info" },
+          actions: [{ on: "press", action: { kind: "open_dialog", target: "about-dialog" } }] },
+      ] },
+      { id: "about-dialog", type: "dialog", props: { title: "About this panel" }, children: [
+        { id: "about-text", type: "label", props: { content: "One document holds this whole panel." } },
+        { id: "about-ok", type: "button", props: { label: "Close" },
+          actions: [{ on: "press", action: { kind: "close_dialog" } }] },
+      ] },
     ] },
   }, { catalog: "desktop" });
   const table = mount(document.querySelector("#services"), services, {

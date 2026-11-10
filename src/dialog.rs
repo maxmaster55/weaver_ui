@@ -37,6 +37,28 @@ pub(crate) fn is_open(doc: &Document, node: &Node) -> bool {
     doc.kind_of(node) == Kind::Dialog && node.get("open").and_then(Json::as_bool) == Some(true)
 }
 
+/// Ids of every node inside a closed dialog (and the closed dialogs).
+#[cfg_attr(not(feature = "motion"), allow(dead_code))]
+pub(crate) fn hidden_ids(doc: &Document) -> std::collections::HashSet<String> {
+    fn walk(
+        doc: &Document,
+        node: &Node,
+        hidden: bool,
+        out: &mut std::collections::HashSet<String>,
+    ) {
+        let hidden = hidden || (doc.kind_of(node) == Kind::Dialog && !is_open(doc, node));
+        if hidden {
+            out.insert(node.id.clone());
+        }
+        for child in &node.children {
+            walk(doc, child, hidden, out);
+        }
+    }
+    let mut out = std::collections::HashSet::new();
+    walk(doc, &doc.root, false, &mut out);
+    out
+}
+
 impl Document {
     /// The dialog on top: the last open dialog in tree order.
     pub fn open_dialog(&self) -> Option<&Node> {

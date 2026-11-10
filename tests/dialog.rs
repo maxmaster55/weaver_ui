@@ -148,3 +148,39 @@ mod motion {
         assert_eq!(scrim(&scene.svg()), 0.7);
     }
 }
+
+#[cfg(all(feature = "svg", feature = "motion"))]
+#[test]
+fn hidden_dialog_content_does_not_delay_the_entrance() {
+    use weaver_genui::render::{Scene, SvgRenderer};
+    // The dialog comes first in the tree; the button after it must still
+    // start appearing at once.
+    let doc = Document::new(
+        "d",
+        Node::new("page", "page")
+            .child(
+                Node::new("info", "dialog")
+                    .prop("title", "About")
+                    .child(Node::new("a", "label").prop("content", "a"))
+                    .child(Node::new("b", "label").prop("content", "b"))
+                    .child(Node::new("c", "label").prop("content", "c")),
+            )
+            .child(Node::new("go", "button").prop("label", "Go")),
+    );
+    let mut with = Scene::new(SvgRenderer::new(400.0, 300.0)).stagger(0.5);
+    with.show(&doc);
+    let mut without = Scene::new(SvgRenderer::new(400.0, 300.0)).stagger(0.5);
+    let mut plain = doc.clone();
+    plain.root.children.remove(0);
+    without.show(&plain);
+    // The button is the second node shown, so it starts after one stagger.
+    for _ in 0..45 {
+        with.advance(1.0 / 60.0);
+        without.advance(1.0 / 60.0);
+    }
+    assert!(without.svg().contains(">Go<"));
+    assert!(
+        with.svg().contains(">Go<"),
+        "hidden nodes delayed the button"
+    );
+}

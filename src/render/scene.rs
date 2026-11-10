@@ -229,6 +229,9 @@ impl Scene {
 
     fn retarget(&mut self, doc: &Document, views: BTreeMap<String, View>) {
         let mut delay = 0.0;
+        // Nodes in closed dialogs are not seen, so they take no turn in the
+        // one-after-another entrance.
+        let hidden = crate::dialog::hidden_ids(doc);
         for node in doc.nodes() {
             let id = &node.id;
             let view = &views[id];
@@ -244,7 +247,9 @@ impl Scene {
                         starts_at: self.clock + delay,
                     },
                 );
-                delay += self.stagger;
+                if !hidden.contains(id) {
+                    delay += self.stagger;
+                }
             }
             if let Some(n) = view.number {
                 let value = self
