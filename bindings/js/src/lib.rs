@@ -38,6 +38,33 @@ fn catalog_named(name: Option<String>) -> Catalog {
     }
 }
 
+/// Builds a document from a model's reply as it streams in.
+#[wasm_bindgen]
+pub struct DocumentStream {
+    inner: weaver_genui::DocumentStream,
+}
+
+#[wasm_bindgen]
+impl DocumentStream {
+    /// A stream checked against the named catalog.
+    #[wasm_bindgen(constructor)]
+    pub fn new(catalog: Option<String>) -> DocumentStream {
+        DocumentStream {
+            inner: weaver_genui::DocumentStream::with_catalog(catalog_named(catalog)),
+        }
+    }
+
+    /// Add text. Returns the document so far when it changed.
+    pub fn push(&mut self, chunk: &str) -> Option<Document> {
+        self.inner.push(chunk).cloned().map(Document::wrap)
+    }
+
+    /// The whole reply, strictly parsed and validated.
+    pub fn finish(self) -> Result<Document, JsError> {
+        self.inner.finish().map(Document::wrap).map_err(js_err)
+    }
+}
+
 /// A JSON Schema (draft 2020-12) for documents of the named catalog, as text.
 #[wasm_bindgen(js_name = catalogSchema)]
 pub fn catalog_schema(catalog: Option<String>) -> String {
@@ -56,6 +83,15 @@ pub struct Document {
     inner: weaver_genui::Document,
     /// Every change made through these methods is one undo step.
     history: History,
+}
+
+impl Document {
+    fn wrap(inner: weaver_genui::Document) -> Document {
+        Document {
+            inner,
+            history: History::new(),
+        }
+    }
 }
 
 #[wasm_bindgen]

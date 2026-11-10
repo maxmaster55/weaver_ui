@@ -40,6 +40,10 @@ name = "focus"
 required-features = ["svg", "motion"]
 
 [[example]]
+name = "stream"
+required-features = ["svg", "motion"]
+
+[[example]]
 name = "table"
 required-features = ["svg", "motion"]
 

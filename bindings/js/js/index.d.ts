@@ -102,4 +102,13 @@ export interface Mounted {
 }
 
 /** Show a document in an element, animated and clickable. */
+/** Show a document while a model is still writing it. */
+export class DocumentStream {
+  constructor(options?: CatalogOptions);
+  /** Add a chunk of the reply; the document so far when it changed, else null. */
+  push(chunk: string): Document | null;
+  /** The whole reply, strictly parsed and validated. Throws if it stopped early. */
+  finish(): Document;
+}
+
 export function mount(element: HTMLElement, doc: Document, options?: MountOptions): Mounted;

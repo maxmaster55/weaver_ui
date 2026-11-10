@@ -67,6 +67,7 @@ pub mod render;
 pub mod round;
 pub mod schema;
 mod signals;
+pub mod stream;
 pub mod table;
 mod validate;
 
@@ -84,6 +85,7 @@ pub use signals::{
     SignalHistory, SignalRegistry, SignalType, SignalValue, Signals, MAX_HISTORY_SAMPLES,
     MAX_SIGNAL_SUBSCRIPTIONS, MAX_SOURCES, SIGNAL_SAMPLE_INTERVAL_MS,
 };
+pub use stream::DocumentStream;
 pub use validate::MAX_LITERAL_SERIES;
 
 /// Everything you need in one import: `use weaver_genui::prelude::*;`.

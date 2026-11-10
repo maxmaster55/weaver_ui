@@ -27,7 +27,8 @@ built-in animated SVG renderer.
   your own permissions.
 - **Made for models**: the catalog exports a JSON Schema and a prompt guide,
   so an LLM writes documents that validate, and `diff` turns a whole new
-  document into a minimal patch.
+  document into a minimal patch. Stream a reply and the UI builds itself
+  as the model writes.
 - **Optional rendering**: layout, charts, icons and spring animation, each
   behind a cargo feature. The core has no dependencies.
 
@@ -127,6 +128,34 @@ doc.validate()?;
 Custom components show up in both, and the legacy `watch_*` names stay
 valid but are left out so models learn the current ones. Print them with
 `cargo run --example schema` (add `-- --json` for the schema).
+
+### Show it while the model is still writing
+
+`DocumentStream` takes the reply as it streams in and, after each chunk,
+gives the largest valid document so far: unfinished JSON is closed at the
+last complete value, and a node shows up once it has its id, type and
+required props. Feed each one to a `Scene` and the UI builds itself as the
+model types.
+
+<p align="center">
+  <img src="assets/stream.gif" width="640" alt="A dashboard drawing itself node by node while its JSON streams in thirty characters at a time">
+</p>
+
+```rust
+use weaver_genui::{Catalog, DocumentStream};
+
+let reply = r#"{"version":"1.0","document_id":"d","revision":1,
+  "root":{"id":"t","type":"header","props":{"title":"Hello"}}}"#;
+let mut stream = DocumentStream::with_catalog(Catalog::desktop());
+for chunk in reply.as_bytes().chunks(8) {
+    if let Some(doc) = stream.push(std::str::from_utf8(chunk).unwrap()) {
+        // scene.show(doc);
+        assert!(doc.validate().is_ok());
+    }
+}
+let doc = stream.finish()?; // strict: errors if the reply stopped early
+# Ok::<(), weaver_genui::Error>(())
+```
 
 ### Send whole documents, apply small patches
 

@@ -82,12 +82,23 @@ while (scene.advance(1 / 30)) frames.push(scene.svg());
 ## Ask a model for a document
 
 ```js
-import { catalogPrompt, catalogSchema, Document } from "weaver-genui";
+import { catalogPrompt, catalogSchema, Document, DocumentStream } from "weaver-genui";
 
 const system = "You design dashboards.\n\n" + catalogPrompt();
 const schema = catalogSchema(); // JSON Schema for structured output
 const reply = await callYourModel({ system, schema, prompt: "CPU and memory for host eu-1" });
 const doc = Document.fromJson(reply); // throws if it is not a valid document
+```
+
+Stream the reply to show the UI while the model is still writing:
+
+```js
+const stream = new DocumentStream();
+for await (const chunk of modelReply) {
+  const partial = stream.push(chunk); // null until something new is complete
+  if (partial) view.update(partial);
+}
+const doc = stream.finish(); // throws if the reply stopped early
 ```
 
 When the model answers again with a whole new document, apply only what
@@ -115,6 +126,7 @@ console.log(patch.operations.length); // e.g. 2: a new title, one more value
 | `new Scene(w, h, { theme, reducedMotion })` | `.show(doc, signals?)`, `.advance(dt)`, `.settle()`, `.svg()`. |
 | `mount(element, doc, options)` | All of the above, wired to the DOM, including the keyboard: Tab into the element, arrows and Enter act, Escape cancels a button waiting for confirmation, Ctrl/Cmd+Z undoes, Tab past the last control leaves. |
 | `doc.key(focused, event.key, { shift })` / `doc.focusOrder()` / `doc.focusableAt(point, size)` / `scene.focus(id)` | Keyboard focus and typing without `mount`. |
+| `new DocumentStream({ catalog })` / `.push(chunk)` / `.finish()` | Build a document from a reply as it streams in. |
 | `catalogPrompt({ catalog })` / `catalogSchema({ catalog })` | Describe the components to a model: a prompt guide and a JSON Schema. |
 
 The `.wasm` file is about 1.5 MB (most of it is the 4,400 icons).

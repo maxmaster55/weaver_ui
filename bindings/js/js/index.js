@@ -35,6 +35,27 @@ export function catalogPrompt({ catalog = "standard" } = {}) {
   return wasm.catalogPrompt(catalog);
 }
 
+/**
+ * Show a document while a model is still writing it. `push(text)` each
+ * chunk of the reply; it returns the largest valid document so far when
+ * that changed (else `null`). Unfinished nodes wait until they are
+ * complete. `finish()` parses the whole reply strictly.
+ */
+export class DocumentStream {
+  constructor({ catalog = "standard" } = {}) {
+    this.raw = new wasm.DocumentStream(catalog);
+  }
+
+  push(chunk) {
+    const raw = this.raw.push(chunk);
+    return raw === undefined ? null : new Document(raw);
+  }
+
+  finish() {
+    return new Document(this.raw.finish());
+  }
+}
+
 /** A validated UI document. */
 export class Document {
   /** @internal */

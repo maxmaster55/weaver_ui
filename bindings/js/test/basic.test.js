@@ -156,3 +156,18 @@ test("undo and redo step through changes, typing as one step", () => {
   form.undo();
   assert.equal(form.node("name").props.value ?? "", "");
 });
+
+test("a streamed reply shows nodes as they complete", async () => {
+  const { DocumentStream } = await import("../pkg/js/index.js");
+  const text = JSON.stringify(source);
+  const stream = new DocumentStream();
+  const counts = [];
+  for (let i = 0; i < text.length; i += 9) {
+    const doc = stream.push(text.slice(i, i + 9));
+    if (doc) counts.push(Object.keys(doc.layout(400, 300)).length);
+  }
+  assert.ok(counts.length > 3);
+  assert.equal(counts[0], 1);
+  assert.equal(counts.at(-1), 5);
+  assert.equal(stream.finish().node("restart").props.label, "Restart");
+});
