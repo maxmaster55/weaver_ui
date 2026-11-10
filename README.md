@@ -248,9 +248,41 @@ assert_eq!(doc.node("bright").unwrap().num_prop("value"), Some(50.0));
 # Ok::<(), weaver_genui::Error>(())
 ```
 
+Text `input`s take typing the same way: `Key::Char` appends, `Key::Backspace`
+deletes, and Enter runs the input's command with the text in `args.value`.
+The text never grows past `max_length` (200 unless set), and `secret: true`
+shows dots.
+
+```rust
+use weaver_genui::prelude::*;
+
+let mut doc = Document::new(
+    "d",
+    Node::new("q", "input")
+        .prop("label", "Search")
+        .prop("placeholder", "Service name")
+        .on_press(Action::command("search")),
+);
+let mut focus = Focus::new();
+focus.set("q");
+for c in "api".chars() {
+    focus.key(&mut doc, Key::Char(c))?;
+}
+match focus.key(&mut doc, Key::Enter)? {
+    Activation::Command { command_id, args } => {
+        assert_eq!(command_id, "search");
+        assert_eq!(args.unwrap().get("value").and_then(|v| v.as_str()), Some("api"));
+    }
+    _ => unreachable!(),
+}
+# Ok::<(), weaver_genui::Error>(())
+```
+
 Draw the ring with `scene.focus(focus.current(&doc))`: it springs from
 control to control and fades in and out, and reduced motion snaps it. In
-the browser, `mount` does all of this for you.
+the browser, `mount` does all of this for you, and a click into an input
+focuses it for typing. The caret is steady, not blinking, and fades in with
+the ring.
 
 <p align="center">
   <img src="assets/focus.gif" width="520" alt="A focus ring moving through a settings panel: a toggle flips on, a brightness slider steps up, a scale choice moves to 150%, then focus lands on the buttons">
@@ -277,7 +309,7 @@ mount(document.querySelector("#app"), Document.fromJson(json), {
 | Layout | `page`, `column`, `row`, `panel` / `card`, `list`, `button_group`, `quick_actions` |
 | Content | `header`, `text`, `label`, `value`, `status`, `badge`, `icon`, `divider`, `code`, `terminal` |
 | Data | `table`, `chart` (line, area, bar, donut), `sparkline`, `meter`, `arc_meter`, `progress` |
-| Input | `button`, `toggle`, `slider`, `choice`, `stepper`, `tabs`, `item` |
+| Input | `button`, `input`, `toggle`, `slider`, `choice`, `stepper`, `tabs`, `item` |
 | Feedback | `toast`, `loading`, `empty`, `error` |
 
 Icons are any of the 4,400+ names in [weaver-icons](https://github.com/maxmaster55/weaver-icons).

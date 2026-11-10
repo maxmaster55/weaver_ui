@@ -39,6 +39,8 @@ export class Document {
   press(point: { x: number; y: number }, size: { width: number; height: number }): Activation;
   /** Handle `KeyboardEvent.key` for the focused control (an id or null). */
   key(focused: string | null, key: string, options?: { shift?: boolean }): KeyReply;
+  /** The focusable node id under a point, or null. */
+  focusableAt(point: { x: number; y: number }, size: { width: number; height: number }): string | null;
   /** Interactive node ids in Tab order. */
   focusOrder(): string[];
   setValue(nodeId: string, value: Json): this;

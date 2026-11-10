@@ -105,3 +105,17 @@ test("pressing a table header sorts it", () => {
   assert.equal(reply.type, "changed");
   assert.equal(doc.node("svc").props.sort_by, "ms");
 });
+
+test("typing into an input and submitting it", () => {
+  const doc = Document.fromJson({
+    version: "1.0", document_id: "f", revision: 1,
+    root: { id: "q", type: "input", props: { label: "Search" },
+      actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "search" } }] },
+  });
+  for (const key of ["a", "p", "i", "x", "Backspace"]) assert.equal(doc.key("q", key).handled, true);
+  assert.equal(doc.node("q").props.value, "api");
+  const reply = doc.key("q", "Enter");
+  assert.deepEqual(reply.activation, { type: "command", command: "search", args: { value: "api" } });
+  const box = doc.layout(300, 100).q;
+  assert.equal(doc.focusableAt({ x: box.x + 5, y: box.y + 30 }, { width: 300, height: 100 }), "q");
+});

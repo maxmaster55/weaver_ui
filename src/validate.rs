@@ -45,6 +45,9 @@ pub(crate) fn node<'a>(
     bounds(node)?;
     actions(node, kind)?;
     literal_values(node, kind)?;
+    if kind == Kind::Input {
+        crate::input::validate(node).map_err(|e| invalid(node, e))?;
+    }
     if kind == Kind::Table {
         crate::table::validate(node).map_err(|e| invalid(node, e))?;
     }
@@ -151,6 +154,7 @@ fn actions(node: &Node, kind: Kind) -> Result<()> {
 pub(crate) fn local_value_allowed(kind: Kind, property: &str, value: &Json) -> bool {
     match (kind, property, value) {
         (Kind::Toggle, "value" | "on", Json::Bool(_)) => true,
+        (Kind::Input, "value", Json::Str(_)) => true,
         (Kind::Tabs | Kind::Choice, "selected", Json::Str(_)) => true,
         (Kind::Slider | Kind::Stepper, "value", Json::Num(number)) => number.is_finite(),
         _ => false,

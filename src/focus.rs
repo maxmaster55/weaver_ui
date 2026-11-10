@@ -54,6 +54,10 @@ pub enum Key {
     Home,
     /// Jump to the maximum or the last option.
     End,
+    /// Type a character into a text input.
+    Char(char),
+    /// Delete the last character of a text input.
+    Backspace,
 }
 
 impl Key {
@@ -70,7 +74,15 @@ impl Key {
             "ArrowDown" => Key::Down,
             "Home" => Key::Home,
             "End" => Key::End,
-            _ => return None,
+            "Backspace" => Key::Backspace,
+            // A printable character, such as "a", "É" or "7".
+            _ => {
+                let mut chars = key.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) if !c.is_control() => Key::Char(c),
+                    _ => return None,
+                }
+            }
         })
     }
 }
@@ -166,6 +178,7 @@ fn act(doc: &mut Document, id: &str, key: Key) -> Result<Activation> {
     let kind = doc.kind_of(&node);
     let press = matches!(key, Key::Enter | Key::Space);
     match kind {
+        Kind::Input => crate::input::key(doc, &node, key),
         Kind::Tabs | Kind::Choice => {
             let list = if kind == Kind::Tabs { "tabs" } else { "items" };
             let options = options(&node, list);

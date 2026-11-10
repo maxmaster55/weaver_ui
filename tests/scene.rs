@@ -219,3 +219,46 @@ fn reduced_motion_reorders_table_rows_at_once() {
     scene.show(&ranked(true));
     assert_eq!(row_y(&scene.svg(), "api"), top);
 }
+
+fn caret_opacity(svg: &str) -> Option<f64> {
+    let tag = &svg[svg.find("<tspan")?..];
+    let start = tag.find(" opacity=\"").unwrap() + 10;
+    Some(
+        tag[start..start + tag[start..].find('"').unwrap()]
+            .parse()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn the_input_caret_fades_in_with_focus_and_is_steady() {
+    let doc = Document::new(
+        "d",
+        Node::new("q", "input")
+            .prop("label", "Search")
+            .prop("value", "api"),
+    );
+    let mut scene = Scene::new(SvgRenderer::new(300.0, 120.0));
+    scene.show(&doc);
+    scene.settle();
+    assert_eq!(caret_opacity(&scene.svg()), None, "no caret without focus");
+    scene.focus(Some("q"));
+    scene.advance(1.0 / 60.0);
+    let rising = caret_opacity(&scene.svg()).unwrap();
+    assert!(rising > 0.0 && rising < 1.0);
+    while scene.advance(1.0 / 60.0) {}
+    assert_eq!(caret_opacity(&scene.svg()), Some(1.0));
+    // Steady: once settled, nothing keeps animating (no blink loop).
+    assert!(!scene.advance(1.0 / 60.0));
+    assert!(scene.svg().contains(">api<tspan"));
+}
+
+#[test]
+fn reduced_motion_shows_the_caret_at_once() {
+    let doc = Document::new("d", Node::new("q", "input").prop("label", "Search"));
+    let mut scene = Scene::new(SvgRenderer::new(300.0, 120.0));
+    scene.set_reduced_motion(true);
+    scene.show(&doc);
+    scene.focus(Some("q"));
+    assert_eq!(caret_opacity(&scene.svg()), Some(1.0));
+}

@@ -190,6 +190,7 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
             Style::new().content(chip_width(str_prop(node, "label")), 24.0)
         }
         Kind::Divider => Style::new().height(1.0),
+        Kind::Input => Style::new().content(240.0, 62.0),
         Kind::Table => {
             let rows = crate::table::rows(node).len() as f64;
             let columns = crate::table::columns(node).len().max(1) as f64;

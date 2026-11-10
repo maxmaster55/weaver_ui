@@ -337,6 +337,9 @@ impl Scene {
                 view.rect = r;
             }
             view.appear = self.appear.get(id).map_or(1.0, |a| a.spring.value());
+            if self.ring.target.as_deref() == Some(id.as_str()) {
+                view.caret = self.ring.opacity.value().clamp(0.0, 1.0);
+            }
             if let Some(n) = self.numbers.get(id) {
                 if let Some(target) = view.number {
                     view.number = Some(n.value());

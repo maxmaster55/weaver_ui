@@ -105,6 +105,11 @@ export class Document {
     return JSON.parse(this.raw.key(focused ?? undefined, key, shift));
   }
 
+  /** The focusable node id under `{ x, y }` in a `{ width, height }` layout. */
+  focusableAt(point, size) {
+    return this.raw.focusableAt(size.width, size.height, point.x, point.y) ?? null;
+  }
+
   /** Interactive node ids in the order Tab visits them. */
   focusOrder() {
     return JSON.parse(this.raw.focusOrder());
@@ -231,8 +236,10 @@ export function mount(element, doc, options = {}) {
     const box = svg.getBoundingClientRect();
     const x = ((event.clientX - box.left) / box.width) * width;
     const y = ((event.clientY - box.top) / box.height) * height;
-    // Pointer users don't need a focus ring.
-    setFocus(null);
+    // A click into a text input focuses it for typing; elsewhere pointer
+    // users don't need a focus ring.
+    const hit = current.focusableAt({ x, y }, { width, height });
+    setFocus(hit && current.node(hit)?.type === "input" ? hit : null);
     handle(current.press({ x, y }, { width, height }));
   };
   const handle = (result) => {

@@ -160,8 +160,29 @@ impl Document {
             }
         }
         let activation = focus.key(&mut self.inner, key).map_err(js_err)?;
-        let handled = focus.get().is_some();
+        // Navigation keys are ours while a control has focus; a typed
+        // character only counts if it changed something, so page
+        // shortcuts keep working on other controls.
+        let handled = focus.get().is_some()
+            && (activation != Activation::None || !matches!(key, Key::Char(_) | Key::Backspace));
         Ok(reply(focus.get(), handled, activation))
+    }
+
+    /// The focusable node under `(x, y)` in a `width × height` layout.
+    #[wasm_bindgen(js_name = focusableAt)]
+    pub fn focusable_at(&self, width: f64, height: f64, x: f64, y: f64) -> Option<String> {
+        let layout = self.inner.layout(width, height);
+        let order = self.inner.focus_order();
+        // The deepest match is the last in tree order.
+        order
+            .into_iter()
+            .rev()
+            .find(|id| {
+                layout.get(*id).is_some_and(|r| {
+                    x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height
+                })
+            })
+            .map(str::to_owned)
     }
 
     /// Interactive node ids in Tab order, as JSON text.

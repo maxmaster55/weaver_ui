@@ -53,6 +53,7 @@ mod catalog;
 mod document;
 mod error;
 mod focus;
+mod input;
 mod interact;
 mod json;
 #[cfg(feature = "layout")]

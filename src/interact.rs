@@ -126,6 +126,7 @@ impl Document {
     pub fn set_value(&mut self, node_id: &str, value: impl Into<Json>) -> Result<()> {
         let value = value.into();
         let property = match (&value, self.node(node_id).map(|n| self.kind_of(n))) {
+            (Json::Str(_), Some(Kind::Input)) => "value",
             (Json::Str(_), _) => "selected",
             (Json::Bool(_), Some(_)) => {
                 let node = self.node(node_id).expect("checked above");
@@ -162,6 +163,9 @@ impl Document {
                 (Kind::Choice, Json::Str(selected)) => {
                     options(&node, "items").contains(&selected.as_str())
                 }
+                (Kind::Input, Json::Str(text)) => {
+                    text.chars().count() <= crate::input::max_length(&node)
+                }
                 _ => true,
             };
         if !valid {
@@ -181,16 +185,42 @@ impl Document {
 
     /// Activate a hit-tested catalog component. This accepts only bounded local
     /// value changes or an explicit command ID for the host registry to resolve.
+    ///
+    /// Pressing a text input does nothing: it submits with Enter (see
+    /// [`Focus`](crate::Focus)).
     pub fn activate(
         &mut self,
         node_id: &str,
         x: i32,
         region: &HitRegion,
     ) -> Result<Activation, Error> {
+        self.activate_with(node_id, x, region, false)
+    }
+
+    /// Run a text input's press action, as Enter does.
+    pub(crate) fn submit_input(&mut self, node_id: &str) -> Result<Activation, Error> {
+        let region = HitRegion {
+            node_id: node_id.to_owned(),
+            width: 1,
+            ..HitRegion::default()
+        };
+        self.activate_with(node_id, 0, &region, true)
+    }
+
+    fn activate_with(
+        &mut self,
+        node_id: &str,
+        x: i32,
+        region: &HitRegion,
+        submit: bool,
+    ) -> Result<Activation, Error> {
         let node = self
             .node(node_id)
             .cloned()
             .ok_or_else(|| Error::BadPatch("interactive node disappeared".into()))?;
+        if self.kind_of(&node) == Kind::Input && !submit {
+            return Ok(Activation::None);
+        }
         if let Some(item) = node
             .actions
             .as_ref()
@@ -204,9 +234,9 @@ impl Document {
             let action = item.get("action").ok_or(Error::Missing("action"))?;
             match action.get("kind").and_then(Json::as_str).unwrap_or("") {
                 "invoke_registered_command" => {
-                    if self.kind_of(&node) != Kind::Action {
+                    if !matches!(self.kind_of(&node), Kind::Action | Kind::Input) {
                         return Err(Error::Json(format!(
-                            "node {:?}: registered commands require a button",
+                            "node {:?}: registered commands require a button or input",
                             node.id
                         )));
                     }

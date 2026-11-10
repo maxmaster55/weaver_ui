@@ -151,6 +151,8 @@ pub(crate) struct View {
     /// For a table: the display slot of each data row (0 = top), fractional
     /// while rows move.
     pub row_slots: Option<Vec<f64>>,
+    /// For a text input: how visible its caret is (0 = not focused).
+    pub caret: f64,
 }
 
 /// Renders documents to SVG strings.
@@ -193,7 +195,10 @@ impl SvgRenderer {
     /// [`Focus`](crate::Focus)).
     pub fn render_focused(&self, doc: &Document, focused: Option<&str>) -> String {
         let layout = doc.layout(self.width, self.height);
-        let views = static_views(doc, &layout, |_, _| None, |_| Vec::new());
+        let mut views = static_views(doc, &layout, |_, _| None, |_| Vec::new());
+        if let Some(view) = focused.and_then(|id| views.get_mut(id)) {
+            view.caret = 1.0;
+        }
         let ring = focused.and_then(|id| layout.get(id)).map(|rect| FocusRing {
             rect: *rect,
             opacity: 1.0,
@@ -437,6 +442,52 @@ fn fit(text: &str, width: f64, size: f64) -> String {
     let mut cut: String = text.chars().take(max.saturating_sub(1)).collect();
     cut.push('…');
     cut
+}
+
+fn paint_input(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
+    let s = |k: &str| node.str_prop(k).unwrap_or("");
+    text(svg, r.x + 2.0, r.y + 13.0, 12.0, 600, &t.muted, s("label"));
+    let field = Rect::new(r.x, r.y + 22.0, r.width, (r.height - 22.0).max(0.0));
+    rect(svg, field, 10.0, &t.surface_alt);
+    let value = view.text.clone().unwrap_or_default();
+    let (shown, color) = if value.is_empty() {
+        (s("placeholder").to_owned(), &t.muted)
+    } else if node.get("secret").and_then(Json::as_bool).unwrap_or(false) {
+        ("•".repeat(value.chars().count()), &t.text)
+    } else {
+        (value.clone(), &t.text)
+    };
+    // Keep the end of long text in view, where typing happens.
+    let fits = ((field.width - 30.0) / (14.0 * 0.56)).floor().max(1.0) as usize;
+    let count = shown.chars().count();
+    let shown = if count > fits {
+        let tail: String = shown.chars().skip(count + 1 - fits).collect();
+        format!("…{tail}")
+    } else {
+        shown
+    };
+    let y = field.y + field.height / 2.0 + 5.0;
+    // The caret follows the text as a tspan, so the font engine places it
+    // exactly; it is steady (no blink) and fades with focus.
+    let caret = if view.caret > 0.001 {
+        format!(
+            r#"<tspan fill="{}" opacity="{:.3}" font-weight="300">|</tspan>"#,
+            t.accent,
+            view.caret.clamp(0.0, 1.0)
+        )
+    } else {
+        String::new()
+    };
+    let (before, after) = if value.is_empty() {
+        (caret, esc(&shown))
+    } else {
+        (esc(&shown), caret)
+    };
+    let _ = write!(
+        svg,
+        r#"<text x="{:.1}" y="{y:.1}" font-size="14" font-weight="400" fill="{color}">{before}{after}</text>"#,
+        field.x + 14.0
+    );
 }
 
 fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
@@ -716,6 +767,7 @@ fn paint_node(
             );
         }
         Kind::Table => paint_table(svg, node, view, r, t),
+        Kind::Input => paint_input(svg, node, view, r, t),
         Kind::Divider => {
             let _ = write!(
                 svg,

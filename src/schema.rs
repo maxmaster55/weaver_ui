@@ -139,6 +139,7 @@ pub fn describe(kind: Kind) -> &'static str {
         Kind::Error => "an error message",
         Kind::PinControl => "a PIN entry pad",
         Kind::Table => "rows of data under column headers; the user can sort by a column",
+        Kind::Input => "a one-line text field; Enter runs its press action with args.value",
         Kind::Unknown => "a custom component",
     }
 }
@@ -239,6 +240,17 @@ pub fn props_of(kind: Kind) -> &'static [PropSpec] {
         Kind::Toast | Kind::Loading | Kind::Empty | Kind::Error => {
             &[p!("message", Text, "the message")]
         }
+        Kind::Input => &[
+            p!("label", Text, "what to type"),
+            p!("value", Text, "the text"),
+            p!("placeholder", Text, "shown while empty"),
+            p!(
+                "max_length",
+                Number,
+                "most characters, default 200, at most 1000"
+            ),
+            p!("secret", Bool, "show dots instead of the text"),
+        ],
         Kind::Table => &[
             p!("columns", Texts, "header names, at most 16"),
             p!("rows", Rows, "one array of cells per row, at most 200"),

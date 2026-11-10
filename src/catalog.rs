@@ -64,6 +64,7 @@ pub enum Kind {
     SourceBadge,
     PinControl,
     Table,
+    Input,
     /// A component with no built-in behaviour.
     Unknown,
 }
@@ -95,6 +96,7 @@ impl Kind {
                 | Kind::Stepper
                 | Kind::Slider
                 | Kind::Table
+                | Kind::Input
         )
     }
 }
@@ -259,6 +261,7 @@ const STANDARD: &[Entry] = &[
     ("error", Kind::Error, false, &[]),
     ("badge", Kind::SourceBadge, false, &[]),
     ("table", Kind::Table, false, &["columns"]),
+    ("input", Kind::Input, false, &["label"]),
     // WUI v1 circular-display profile.
     ("watch_page", Kind::Page, true, &[]),
     ("watch_header", Kind::Header, false, &["title"]),
