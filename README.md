@@ -22,11 +22,19 @@ built-in animated SVG renderer.
   or the document is left untouched.
 - **Signals** bind props to live data you supply; a source that can't be read
   shows as offline instead of a made-up value.
-- **Interaction**: toggles, sliders and choices update locally, by pointer
-  or keyboard (Tab, arrows, Enter); buttons hand
-  you a command to run with your own permissions.
+- **Interaction**: toggles, sliders, tables, text inputs and choices update
+  locally, by pointer or keyboard; buttons hand you a command to run with
+  your own permissions.
+- **Made for models**: the catalog exports a JSON Schema and a prompt guide,
+  so an LLM writes documents that validate.
 - **Optional rendering**: layout, charts, icons and spring animation, each
   behind a cargo feature. The core has no dependencies.
+
+[Install](#install) · [A document in 20 lines](#a-document-in-20-lines) ·
+[Models](#generate-it-with-a-model) · [Live data](#live-data) ·
+[Draw it](#draw-it) · [Tables](#tables) ·
+[Keyboard and text input](#keyboard-and-text-input) ·
+[JavaScript](#javascript-and-typescript) · [Components](#components)
 
 ## Install
 
@@ -79,7 +87,9 @@ The same document as JSON, which is what a server or a model would send:
   "version": "1.0", "document_id": "server", "revision": 1,
   "root": { "id": "page", "type": "page", "children": [
     { "id": "title", "type": "header", "props": { "title": "Server" } },
-    { "id": "cpu", "type": "value", "props": { "label": "CPU" }, "bind": { "value": "host.cpu" } }
+    { "id": "cpu", "type": "value", "props": { "label": "CPU" }, "bind": { "value": "host.cpu" } },
+    { "id": "restart", "type": "button", "props": { "label": "Restart" },
+      "actions": [{ "on": "press", "action": { "kind": "invoke_registered_command", "command_id": "service.restart" } }] }
   ] }
 }
 ```
@@ -223,7 +233,7 @@ assert_eq!(weaver_genui::table::display_order(doc.node("svc").unwrap()), [1, 0])
   <img src="assets/table.gif" width="560" alt="A services table sorting by latency, flipping to descending, then reordering itself as new numbers arrive">
 </p>
 
-## Keyboard
+## Keyboard and text input
 
 `Focus` turns keys into the same bounded changes a pointer makes. Tab and
 Shift-Tab move through the controls in tree order, Enter and Space press,
@@ -292,7 +302,8 @@ the ring.
 
 The whole library, renderer included, also runs in the browser and Node
 through WebAssembly. `mount(element, doc)` draws a document, animates its
-changes and handles clicks. See [bindings/js](bindings/js/README.md).
+changes, and handles clicks, the keyboard and typing. See
+[bindings/js](bindings/js/README.md) and its [demo page](bindings/js/demo/index.html).
 
 ```js
 import { init, Document, mount } from "weaver-genui";
@@ -331,18 +342,11 @@ The older `watch_*` type names are still accepted.
 ## Regenerate the GIFs
 
 ```sh
-cargo run --example dashboard --features svg,motion -- /tmp/frames
-convert -delay 3 -loop 0 /tmp/frames/build-*.svg -layers Optimize assets/build.gif
-convert -delay 3 -loop 0 /tmp/frames/patch-*.svg -layers Optimize assets/patch.gif
-cargo run --example tasks --features svg,motion -- /tmp/tasks
-convert -delay 3 -loop 0 /tmp/tasks/tasks-*.svg -layers Optimize assets/tasks.gif
-cargo run --example table --features svg,motion -- /tmp/table
-convert -delay 3 -loop 0 /tmp/table/table-*.svg -layers Optimize assets/table.gif
-cargo run --example focus --features svg,motion -- /tmp/focus
-convert -delay 3 -loop 0 /tmp/focus/focus-*.svg -layers Optimize assets/focus.gif
+sh scripts/gifs.sh
 ```
 
-ImageMagick needs `rsvg-convert` (librsvg) to read SVG.
+Each GIF comes from an example in [examples/](examples) that writes SVG
+frames. The script needs ImageMagick and `rsvg-convert` (librsvg).
 
 ## Test
 

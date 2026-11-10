@@ -7,8 +7,13 @@
   <style>
     body { margin: 0; background: #0b0e14; color: #e6e9f0; font: 14px system-ui, sans-serif; }
     main { max-width: 800px; margin: 24px auto; padding: 0 16px; }
-    #app { width: 760px; height: 480px; max-width: 100%; }
-    #app > svg { width: 100%; height: auto; display: block; }
+    #app, #services { width: 760px; max-width: 100%; }
+    #app { height: 480px; }
+    #services { height: 380px; margin-top: 32px; }
+    #app > svg, #services > svg { width: 100%; height: auto; display: block; }
+    h2 { font-size: 15px; margin: 32px 0 4px; }
+    p.hint { color: #8b93a7; margin: 0 0 8px; }
+    kbd { background: #1b2130; border-radius: 4px; padding: 1px 5px; }
     button { font: inherit; padding: 6px 12px; margin-right: 8px; }
     #log { color: #8b93a7; margin-top: 8px; min-height: 1.4em; }
   </style>
@@ -21,6 +26,11 @@
   </p>
   <div id="app"></div>
   <div id="log">Click a button in the dashboard.</div>
+
+  <h2>Tables, text input and the keyboard</h2>
+  <p class="hint">Click the search field and type, then press <kbd>Enter</kbd>.
+    Click a column header to sort. Or <kbd>Tab</kbd> in and use the arrows.</p>
+  <div id="services"></div>
 </main>
 <script type="module">
   // Serve the repository root (for example `python3 -m http.server`) after
@@ -44,6 +54,34 @@
   };
   document.querySelector("#revert").onclick = () =>
     view.update((doc = Document.fromJson(source, { catalog: "desktop" })));
+
+  // A second document: Enter in the search field runs the "filter" command
+  // with the text; we answer with a patch that replaces the table rows.
+  const all = [
+    ["api", "eu-west", 8420, 112], ["auth", "eu-west", 2310, 48],
+    ["billing", "us-east", 640, 230], ["cdn", "global", 15200, 9],
+    ["search", "us-east", 3900, 164], ["queue", "eu-west", 1200, 31],
+  ];
+  const services = Document.fromJson({
+    version: "1.0", document_id: "services", revision: 1,
+    root: { id: "page", type: "page", props: { padding: 22, gap: 14 }, children: [
+      { id: "q", type: "input", props: { label: "Search services", placeholder: "Name or region, then Enter" },
+        actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "filter" } }] },
+      { id: "svc", type: "table", props: { columns: ["Service", "Region", "Req/s", "p95 ms"], rows: all } },
+    ] },
+  }, { catalog: "desktop" });
+  const table = mount(document.querySelector("#services"), services, {
+    width: 760,
+    height: 380,
+    onCommand: ({ command, args }) => {
+      if (command !== "filter") return;
+      const needle = (args?.value ?? "").toLowerCase();
+      const rows = all.filter(([name, region]) => (name + " " + region).includes(needle));
+      services.set("svc", "rows", rows);
+      table.update();
+      log.textContent = `Filter "${needle}": ${rows.length} of ${all.length} services`;
+    },
+  });
 </script>
 </body>
 </html>

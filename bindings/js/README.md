@@ -37,12 +37,17 @@ view.update();      // animates the change
 ```
 
 `mount` draws the document, animates every change with springs (and
-respects `prefers-reduced-motion`), and handles clicks: toggles, tabs,
-choices and sliders change locally, and buttons call `onCommand` so you
-decide what actually runs.
+respects `prefers-reduced-motion`), and handles input: toggles, tabs,
+choices, sliders and table headers change locally, text inputs take typing,
+and buttons (or Enter in an input) call `onCommand` so you decide what
+actually runs. The element joins the page's tab order: <kbd>Tab</kbd> moves
+between controls, arrows and <kbd>Enter</kbd> act, and Tab past the last
+control moves on to the rest of the page.
 
 Try [demo/index.html](demo/index.html): build, run `python3 -m http.server`
-in the repository root and open `/bindings/js/demo/`.
+in the repository root and open `/bindings/js/demo/`. It shows the animated
+dashboard, and a searchable, sortable services table driven from
+`onCommand`.
 
 ## Live values
 
