@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     };
     scene.show(&doc);
-    run(&mut scene, 45)?;
+    run(&mut scene, 110)?;
     for step in ["wipe", "wipe", "undo"] {
         match history.edit(&mut doc, |doc| doc.press(step))? {
             Activation::Command { command_id, .. } if command_id == "wipe" => {

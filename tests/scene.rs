@@ -301,7 +301,7 @@ fn nodes_are_drawn_on_then_settle_to_the_plain_frame() {
     assert!(left.len() > 5, "the outline takes several frames: {left:?}");
     assert!(left.windows(2).all(|w| w[1] <= w[0]), "the line only grows");
     let done = scene.svg();
-    assert!(!done.contains("draw-ink") && !done.contains("clip-path"));
+    assert!(!done.contains("draw-ink") && !done.contains("mask=") && !done.contains("<defs>"));
     assert_eq!(done, SvgRenderer::new(400.0, 300.0).render(&doc));
 }
 
@@ -313,5 +313,5 @@ fn reduced_motion_skips_drawing() {
     scene.show(&doc);
     scene.advance(1.0 / 60.0);
     assert!(!scene.svg().contains("draw-ink"));
-    assert!(!scene.svg().contains("clip-path"));
+    assert!(!scene.svg().contains("mask="));
 }

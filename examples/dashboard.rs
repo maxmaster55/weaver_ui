@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. The document builds itself.
     let mut scene = Scene::new(renderer.clone());
     scene.show(&doc);
-    for i in 0..75 {
+    for i in 0..170 {
         scene.advance(dt);
         fs::write(out.join(format!("build-{i:04}.svg")), scene.svg())?;
     }
@@ -36,11 +36,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut scene = Scene::new(renderer);
     scene.show(&doc);
     scene.settle();
-    for i in 0..90 {
+    for i in 0..130 {
         if i == 15 {
             scene.show(&patched);
         }
-        if i == 60 {
+        if i == 90 {
             scene.show(&doc);
         }
         scene.advance(dt);

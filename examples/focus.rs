@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // (frames to wait, key) — a short keyboard session.
     use Key::*;
     let script = [
-        (24, Tab),
+        (80, Tab),
         (14, Space),
         (14, Tab),
         (10, Right),

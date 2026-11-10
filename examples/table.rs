@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     };
     scene.show(&doc);
-    run(&mut scene, 40)?;
+    run(&mut scene, 90)?;
     for step in 0..3 {
         match step {
             0 => drop(doc.sort_table("svc", "p95 ms")?),

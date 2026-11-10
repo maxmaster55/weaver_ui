@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     };
     scene.show(&doc);
-    run(&mut scene, 45)?;
+    run(&mut scene, 110)?;
     doc.press("delete")?;
     scene.show(&doc);
     run(&mut scene, 35)?;

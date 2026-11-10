@@ -244,6 +244,9 @@ impl SvgRenderer {
             font = esc(&t.font),
             bg = t.background
         );
+        if views.values().any(|v| v.draw < 0.999 && v.appear > 0.01) {
+            drawing_defs(&mut svg, &draw_prefix(doc), t);
+        }
         let mut order = 0usize;
         paint_node(doc, &doc.root, views, t, &mut svg, &mut order);
         // Dialogs float over the page, in tree order.
@@ -631,10 +634,11 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
     }
 }
 
-/// One frame of a node being drawn: its outline is traced first, then its
-/// fill and content are revealed left to right while the outline fades,
-/// like a pen drawing the interface. `progress` comes from the Scene's
-/// draw-on tween; a finished node is painted plainly.
+/// One frame of a node being drawn: a pen with a soft glow traces its
+/// outline, then its fill and content are revealed left to right behind a
+/// feathered edge while a faint sheen sweeps across and the line fades.
+/// `progress` comes from the Scene's draw-on tween; a finished node is
+/// painted plainly.
 #[derive(Clone, Copy)]
 struct Drawing {
     /// How much of the outline is traced (0..1).
@@ -645,7 +649,12 @@ struct Drawing {
     fill: f64,
     /// The outline's opacity (0..1): it fades once the fill is in.
     ink: f64,
+    /// Where the sheen is across the box (0..1), while it shows.
+    shine: Option<f64>,
 }
+
+/// How soft the edge of the reveal is, in pixels.
+const FEATHER: f64 = 56.0;
 
 impl Drawing {
     fn at(progress: f64) -> Option<Drawing> {
@@ -654,59 +663,106 @@ impl Drawing {
             return None;
         }
         let phase = |from: f64, to: f64| ((p - from) / (to - from)).clamp(0.0, 1.0);
+        // Smoothstep inside each phase so nothing starts or stops abruptly.
+        let smooth = |x: f64| x * x * (3.0 - 2.0 * x);
+        let shine = phase(0.4, 1.0);
         Some(Drawing {
-            trace: phase(0.0, 0.55),
-            reveal: phase(0.2, 0.9),
-            fill: phase(0.15, 0.7),
-            ink: 1.0 - phase(0.75, 1.0),
+            trace: smooth(phase(0.0, 0.6)),
+            reveal: smooth(phase(0.22, 0.92)),
+            fill: smooth(phase(0.18, 0.7)),
+            ink: 1.0 - smooth(phase(0.68, 1.0)),
+            shine: (shine > 0.0 && shine < 1.0).then_some(smooth(shine)),
         })
     }
 
-    /// Start the node's content: clipped to the revealed part, faded in.
+    /// Start the node's content: masked to the revealed part with a soft
+    /// edge, faded in.
     fn open(self, svg: &mut String, id: &str, r: Rect) {
+        // The edge moves from just left of the box to just past its right.
+        let edge = r.x - FEATHER + (r.width + 2.0 * FEATHER) * self.reveal;
         let _ = write!(
             svg,
-            r#"<clipPath id="{id}"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}"/></clipPath><g clip-path="url(#{id})" opacity="{:.3}">"#,
-            r.x - 4.0,
-            r.y - 4.0,
-            ((r.width + 8.0) * self.reveal).max(0.0),
-            (r.height + 8.0).max(0.0),
-            self.fill
+            r#"<mask id="{id}" maskUnits="userSpaceOnUse" x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}"><linearGradient id="{id}-g" gradientUnits="userSpaceOnUse" x1="{a:.1}" y1="0" x2="{edge:.1}" y2="0"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" fill="url(#{id}-g)"/></mask><g mask="url(#{id})" opacity="{o:.3}">"#,
+            x = r.x - 8.0,
+            y = r.y - 8.0,
+            w = (r.width + 16.0).max(0.0),
+            h = (r.height + 16.0).max(0.0),
+            a = edge - FEATHER,
+            o = self.fill
         );
     }
 
-    /// End the content and trace the outline of a boxed node over it.
-    fn close(self, svg: &mut String, radius: Option<f64>, r: Rect, t: &Theme) {
+    /// End the content, sweep the sheen and trace the outline of a boxed
+    /// node over it.
+    fn close(
+        self,
+        svg: &mut String,
+        prefix: &str,
+        id: &str,
+        radius: Option<f64>,
+        r: Rect,
+        t: &Theme,
+    ) {
         svg.push_str("</g>");
         let Some(radius) = radius else {
             return;
         };
-        if self.ink <= 0.001 || r.width <= 0.0 || r.height <= 0.0 {
+        if r.width <= 0.0 || r.height <= 0.0 {
             return;
         }
         let radius = radius.min(r.width / 2.0).min(r.height / 2.0);
+        if let Some(shine) = self.shine {
+            // A soft diagonal band of light crossing the box once.
+            let band = (r.width * 0.45).clamp(60.0, 220.0);
+            let x = r.x - band + (r.width + band) * shine;
+            let _ = write!(
+                svg,
+                r#"<clipPath id="{id}-c"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}"/></clipPath><rect class="draw-shine" clip-path="url(#{id}-c)" x="{x:.1}" y="{:.1}" width="{band:.1}" height="{:.1}" fill="url(#{prefix}-shine)" opacity="{:.3}"/>"#,
+                r.x,
+                r.y,
+                r.width,
+                r.height,
+                r.y,
+                r.height,
+                1.0 - shine * shine,
+            );
+        }
+        if self.ink <= 0.001 {
+            return;
+        }
         let perimeter = 2.0 * (r.width + r.height) - (8.0 - 2.0 * std::f64::consts::PI) * radius;
+        let offset = perimeter * (1.0 - self.trace);
+        let shape = format!(
+            r#"x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" fill="none" stroke="{}" stroke-linecap="round" stroke-dasharray="{perimeter:.1} {perimeter:.1}" stroke-dashoffset="{offset:.1}""#,
+            r.x, r.y, r.width, r.height, t.accent
+        );
+        // A blurred glow under a fine line.
         let _ = write!(
             svg,
-            r#"<rect class="draw-ink" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" fill="none" stroke="{}" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="{perimeter:.1} {perimeter:.1}" stroke-dashoffset="{:.1}" opacity="{:.3}"/>"#,
-            r.x,
-            r.y,
-            r.width,
-            r.height,
-            t.accent,
-            perimeter * (1.0 - self.trace),
+            r#"<rect {shape} stroke-width="5" filter="url(#{prefix}-blur)" opacity="{:.3}"/><rect class="draw-ink" {shape} stroke-width="1.5" opacity="{:.3}"/>"#,
+            0.55 * self.ink,
             self.ink
         );
-        // The pen: a small glowing dot at the tip of the line.
+        // The pen: a soft halo with a bright point at the tip of the line.
         if self.trace > 0.0 && self.trace < 1.0 {
             let (x, y) = point_on_outline(r, radius, perimeter * self.trace);
             let _ = write!(
                 svg,
-                r#"<circle class="draw-pen" cx="{x:.1}" cy="{y:.1}" r="7" fill="{a}" opacity="0.18"/><circle cx="{x:.1}" cy="{y:.1}" r="2.5" fill="{a}"/>"#,
-                a = t.accent
+                r#"<circle class="draw-pen" cx="{x:.1}" cy="{y:.1}" r="14" fill="url(#{prefix}-pen)"/><circle cx="{x:.1}" cy="{y:.1}" r="2" fill="white"/>"#
             );
         }
     }
+}
+
+/// Shared definitions for drawing a document: the glow's blur, the pen's
+/// halo and the sheen. Written once per frame, only while something is
+/// being drawn.
+fn drawing_defs(svg: &mut String, prefix: &str, t: &Theme) {
+    let _ = write!(
+        svg,
+        r#"<defs><filter id="{prefix}-blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3"/></filter><radialGradient id="{prefix}-pen"><stop offset="0" stop-color="{a}" stop-opacity="0.95"/><stop offset="0.25" stop-color="{a}" stop-opacity="0.55"/><stop offset="1" stop-color="{a}" stop-opacity="0"/></radialGradient><linearGradient id="{prefix}-shine" x1="0" y1="0" x2="1" y2="0.35"><stop offset="0" stop-color="{a}" stop-opacity="0"/><stop offset="0.5" stop-color="{a}" stop-opacity="0.16"/><stop offset="1" stop-color="{a}" stop-opacity="0"/></linearGradient></defs>"#,
+        a = t.accent
+    );
 }
 
 /// The point `distance` along a rounded rectangle's outline, starting where
@@ -749,7 +805,17 @@ fn point_on_outline(r: Rect, radius: f64, distance: f64) -> (f64, f64) {
     (r.x + radius, r.y)
 }
 
-/// A clip-path id unique to this node and document, so two documents on
+/// The id prefix for one document's drawing definitions.
+fn draw_prefix(doc: &Document) -> String {
+    let safe: String = doc
+        .document_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("wd-{safe}")
+}
+
+/// A mask id unique to this node and document, so two documents on
 /// one web page never share one.
 fn clip_id(doc: &Document, node: &Node) -> String {
     let safe = |s: &str| -> String {
@@ -757,7 +823,7 @@ fn clip_id(doc: &Document, node: &Node) -> String {
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
             .collect()
     };
-    format!("wd-{}-{}", safe(&doc.document_id), safe(&node.id))
+    format!("{}-{}", draw_prefix(doc), safe(&node.id))
 }
 
 /// The corner radius of a node's box, for kinds that draw one.
@@ -871,8 +937,10 @@ fn paint_node(
     let kind = doc.kind_of(node);
     let drawing = Drawing::at(view.draw);
     let _ = write!(svg, r#"<g opacity="{appear:.3}">"#);
+    let prefix = draw_prefix(doc);
+    let id = clip_id(doc, node);
     if let Some(d) = drawing {
-        d.open(svg, &clip_id(doc, node), r);
+        d.open(svg, &id, r);
     }
     let s = |k: &str| node.str_prop(k).unwrap_or("");
     match kind {
@@ -1374,7 +1442,7 @@ fn paint_node(
         Kind::PinControl | Kind::Unknown | Kind::Dialog => {}
     }
     if let Some(d) = drawing {
-        d.close(svg, outline_radius(kind, r, t), r, t);
+        d.close(svg, &prefix, &id, outline_radius(kind, r, t), r, t);
     }
     svg.push_str("</g>");
     for child in &node.children {
