@@ -119,3 +119,16 @@ test("typing into an input and submitting it", () => {
   const box = doc.layout(300, 100).q;
   assert.equal(doc.focusableAt({ x: box.x + 5, y: box.y + 30 }, { width: 300, height: 100 }), "q");
 });
+
+test("diff and update turn a whole new document into a small patch", () => {
+  const doc = Document.fromJson(source);
+  const next = structuredClone(source);
+  next.root.children[0].props.title = "Server (eu-1)";
+  next.root.children.splice(2, 1); // drop the toggle
+  const patch = doc.diff(next);
+  assert.deepEqual(patch.operations.map((o) => o.op), ["remove_node", "set_property"]);
+  const applied = doc.update(next);
+  assert.deepEqual(applied, patch);
+  assert.deepEqual(doc.toJson().root, Document.fromJson(next).toJson().root);
+  assert.equal(doc.revision, 2);
+});

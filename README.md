@@ -26,7 +26,8 @@ built-in animated SVG renderer.
   locally, by pointer or keyboard; buttons hand you a command to run with
   your own permissions.
 - **Made for models**: the catalog exports a JSON Schema and a prompt guide,
-  so an LLM writes documents that validate.
+  so an LLM writes documents that validate, and `diff` turns a whole new
+  document into a minimal patch.
 - **Optional rendering**: layout, charts, icons and spring animation, each
   behind a cargo feature. The core has no dependencies.
 
@@ -126,6 +127,34 @@ doc.validate()?;
 Custom components show up in both, and the legacy `watch_*` names stay
 valid but are left out so models learn the current ones. Print them with
 `cargo run --example schema` (add `-- --json` for the schema).
+
+### Send whole documents, apply small patches
+
+A model finds it easier to write the whole UI again than a patch.
+`doc.diff(&next)` turns the new document into the smallest patch: nodes are
+matched by id, a changed prop becomes one `set_property`, and a reordered
+list moves only the items that left their order. The renderer then animates
+just those changes.
+
+```rust
+use weaver_genui::prelude::*;
+
+let mut doc = Document::new("d", Node::new("page", "page")
+    .child(Node::new("title", "header").prop("title", "Server"))
+    .child(Node::new("cpu", "value").prop("label", "CPU")));
+
+// The model's next answer: a new title and one more value.
+let next = Document::new("d", Node::new("page", "page")
+    .child(Node::new("title", "header").prop("title", "Server (eu-1)"))
+    .child(Node::new("cpu", "value").prop("label", "CPU"))
+    .child(Node::new("mem", "value").prop("label", "Memory")));
+
+let patch = doc.diff(&next);
+assert_eq!(patch.operations.len(), 2); // one set_property, one insert_child
+doc.apply(&patch)?;
+assert_eq!(doc.root, next.root);
+# Ok::<(), weaver_genui::Error>(())
+```
 
 ## Live data
 

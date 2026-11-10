@@ -86,6 +86,13 @@ impl Document {
         self.inner.apply(patch).map_err(js_err)
     }
 
+    /// The patch (as JSON text) that turns this document into the document
+    /// `json`. Nodes are matched by id, so only what changed is touched.
+    pub fn diff(&self, json: &str) -> Result<String, JsError> {
+        let target = weaver_genui::Document::from_json(json).map_err(js_err)?;
+        Ok(self.inner.diff(&target).to_json())
+    }
+
     /// Set one prop on one node (as a JSON value), as a one-step patch.
     #[wasm_bindgen(js_name = setProp)]
     pub fn set_prop(&mut self, node_id: &str, prop: &str, value_json: &str) -> Result<(), JsError> {

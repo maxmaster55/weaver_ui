@@ -9,6 +9,14 @@ export type Activation =
 
 export type Theme = "dark" | "light";
 
+/** A revisioned, atomic list of operations against one document. */
+export interface Patch {
+  document_id: string;
+  base_revision: number;
+  transaction_id: string;
+  operations: Array<{ op: string; [key: string]: Json }>;
+}
+
 /** Load the WebAssembly module. In Node, pass the bytes of `weaver_genui_bg.wasm`. */
 export function init(input?: Uint8Array | ArrayBuffer | URL | string): Promise<void>;
 
@@ -33,6 +41,10 @@ export class Document {
   readonly revision: number;
   /** Apply a patch atomically. Throws and changes nothing if it is invalid. */
   apply(patch: string | object): this;
+  /** The patch that turns this document into `next` (matched by node id). */
+  diff(next: string | object): Patch;
+  /** Apply `diff(next)` and return that patch. */
+  update(next: string | object): Patch;
   set(nodeId: string, prop: string, value: Json): this;
   node(id: string): any | undefined;
   press(nodeId: string): Activation;

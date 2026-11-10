@@ -66,6 +66,25 @@ export class Document {
     return this;
   }
 
+  /**
+   * The patch that turns this document into `next` (a whole document, as
+   * text or an object). Nodes are matched by id, so only what changed is
+   * touched, and a renderer animates the change instead of redrawing.
+   */
+  diff(next) {
+    return JSON.parse(this.raw.diff(text(next)));
+  }
+
+  /**
+   * Become `next` by applying `diff(next)`. Returns that patch, for logging
+   * or for sending to other copies of the document.
+   */
+  update(next) {
+    const patch = this.raw.diff(text(next));
+    this.raw.applyPatch(patch);
+    return JSON.parse(patch);
+  }
+
   /** Set one prop on one node. */
   set(nodeId, prop, value) {
     this.raw.setProp(nodeId, prop, JSON.stringify(value));

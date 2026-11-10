@@ -422,7 +422,8 @@ fn parse_op(value: &Json) -> Result<Op> {
 /// Set one property of a node, addressed by a JSON-pointer-ish path.
 ///
 /// `/props/title` sets the `title` prop. `/props/a/b` sets `a.b`, creating
-/// intermediate objects. A path that does not start with a known section is
+/// intermediate objects. `/props`, `/bind` and `/actions` replace the whole
+/// section; `null` clears `/bind` and `/actions`. A path that does not start with a known section is
 /// read as a path inside `props`.
 pub fn set_node_property(node: &mut Node, path: &str, value: Json) -> Result<()> {
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
@@ -439,7 +440,8 @@ pub fn set_node_property(node: &mut Node, path: &str, value: Json) -> Result<()>
         }
         "bind" => {
             if segments.len() == 1 {
-                node.bind = Some(value);
+                // `null` clears the bindings, as it does when parsing a node.
+                node.bind = (value != Json::Null).then_some(value);
                 return Ok(());
             }
             let bind = node.bind.get_or_insert_with(|| Json::Obj(Vec::new()));
@@ -452,7 +454,7 @@ pub fn set_node_property(node: &mut Node, path: &str, value: Json) -> Result<()>
         }
         "actions" => {
             if segments.len() == 1 {
-                node.actions = Some(value);
+                node.actions = (value != Json::Null).then_some(value);
                 return Ok(());
             }
             Err(Error::BadPatch(

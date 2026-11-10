@@ -50,6 +50,7 @@
 #![warn(missing_docs)]
 
 mod catalog;
+mod diff;
 mod document;
 mod error;
 mod focus;

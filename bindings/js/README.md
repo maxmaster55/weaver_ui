@@ -90,12 +90,21 @@ const reply = await callYourModel({ system, schema, prompt: "CPU and memory for 
 const doc = Document.fromJson(reply); // throws if it is not a valid document
 ```
 
+When the model answers again with a whole new document, apply only what
+changed, so the page animates instead of redrawing:
+
+```js
+const patch = doc.update(nextReply); // = doc.apply(doc.diff(nextReply))
+console.log(patch.operations.length); // e.g. 2: a new title, one more value
+```
+
 ## API
 
 | | |
 | --- | --- |
 | `Document.fromJson(textOrObject, { catalog })` | Parse and validate. `catalog: "desktop"` allows bigger trees. |
 | `doc.apply(patch)` / `doc.set(id, prop, value)` | Change it atomically. |
+| `doc.diff(next)` / `doc.update(next)` | The smallest patch to a whole new document, or apply it. |
 | `doc.node(id)` / `doc.toJson()` / `doc.revision` | Read it. |
 | `doc.press(id)` / `doc.press({x, y}, {width, height})` | Press by id or by point. Returns `{ type: "none" \| "changed" \| "command" }`. |
 | `doc.setValue(id, value)` | Set a control's value as a user would. |
