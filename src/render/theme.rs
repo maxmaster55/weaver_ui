@@ -157,7 +157,7 @@ impl Theme {
             good: "#7cf36b".into(),
             warn: "#ffd36b".into(),
             bad: "#ff5a4f".into(),
-            code_background: "#0b0714".into(),
+            code_background: "#05030a".into(),
             code_text: "#7cf36b".into(),
             radius: 14.0,
             corners: Corners::Pixel(4.0),

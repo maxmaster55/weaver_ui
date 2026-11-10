@@ -22,3 +22,4 @@ record focus && gif focus focus focus.gif
 record confirm && gif confirm confirm confirm.gif
 record dialog && gif dialog dialog dialog.gif
 record stream && gif stream stream stream.gif
+record gallery && for screen in music weather signin system; do gif gallery "$screen" "$screen.gif"; done

@@ -30,12 +30,14 @@ built-in animated SVG renderer.
   document into a minimal patch. Stream a reply and the UI builds itself
   as the model writes.
 - **Optional rendering**: layout, charts, icons and animation, each behind
-  a cargo feature. The animated `Scene` draws the UI in real time, tracing
-  every border and revealing its content. The core has no dependencies.
+  a cargo feature. The default look is pixel art (stepped corners, hard
+  shadows, pixel type); smooth dark and light themes come too. The animated
+  `Scene` draws the UI in real time, tracing every border and revealing its
+  content. The core has no dependencies.
 
 [Install](#install) · [A document in 20 lines](#a-document-in-20-lines) ·
 [Models](#generate-it-with-a-model) · [Live data](#live-data) ·
-[Draw it](#draw-it) · [Tables](#tables) ·
+[Draw it](#draw-it) · [Gallery](#gallery) · [Tables](#tables) ·
 [Keyboard and text input](#keyboard-and-text-input) · [Dialogs](#dialogs) · [Undo](#undo-and-redo) ·
 [JavaScript](#javascript-and-typescript) · [Components](#components)
 
@@ -284,6 +286,30 @@ let mine = SvgRenderer::new(760.0, 480.0).theme(Theme { accent: "#4bc6e9".into()
 
 Prefer your own renderer? Use `doc.layout(w, h)` for rectangles and match on
 `doc.kind_of(node)`: every catalog entry maps to one of a fixed set of `Kind`s.
+
+## Gallery
+
+Four small apps from [examples/gallery.rs](examples/gallery.rs), each one
+document plus a few patches or key presses, in the default pixel theme.
+
+<table>
+  <tr>
+    <td><img src="assets/music.gif" alt="A music player draws itself, the song plays on, the queue moves up to the next track, then it pauses"></td>
+    <td><img src="assets/weather.gif" alt="A weather screen draws itself, then switches from today's hourly line chart to the week's bar chart"></td>
+  </tr>
+  <tr>
+    <td align="center"><em>Music: progress, a volume slider and a queue that moves up.</em></td>
+    <td align="center"><em>Weather: one patch turns the line chart into the week's bars.</em></td>
+  </tr>
+  <tr>
+    <td><img src="assets/signin.gif" alt="A sign-in form: the user tabs in, types an email and a hidden password, flips a toggle, and a toast says they are signed in"></td>
+    <td><img src="assets/system.gif" alt="A system monitor with live numbers, a sparkline, core meters and a terminal log that grows"></td>
+  </tr>
+  <tr>
+    <td align="center"><em>Sign in: typed with the keyboard, the password stays hidden.</em></td>
+    <td align="center"><em>System monitor: numbers count, the sparkline scrolls, the log grows.</em></td>
+  </tr>
+</table>
 
 ## Tables
 
