@@ -19,3 +19,4 @@ rsvg-convert -z 2 "$frames/dashboard/light.svg" -o assets/light.png && echo asse
 record tasks && gif tasks tasks tasks.gif
 record table && gif table table table.gif
 record focus && gif focus focus focus.gif
+record confirm && gif confirm confirm confirm.gif

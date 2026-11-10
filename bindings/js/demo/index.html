@@ -9,7 +9,7 @@
     main { max-width: 800px; margin: 24px auto; padding: 0 16px; }
     #app, #services { width: 760px; max-width: 100%; }
     #app { height: 480px; }
-    #services { height: 380px; margin-top: 32px; }
+    #services { height: 440px; margin-top: 32px; }
     #app > svg, #services > svg { width: 100%; height: auto; display: block; }
     h2 { font-size: 15px; margin: 32px 0 4px; }
     p.hint { color: #8b93a7; margin: 0 0 8px; }
@@ -23,13 +23,17 @@
   <p>
     <button id="patch">Apply patch</button>
     <button id="revert">Revert</button>
+    <button id="undo">Undo</button>
+    <button id="redo">Redo</button>
   </p>
   <div id="app"></div>
   <div id="log">Click a button in the dashboard.</div>
 
   <h2>Tables, text input and the keyboard</h2>
   <p class="hint">Click the search field and type, then press <kbd>Enter</kbd>.
-    Click a column header to sort. Or <kbd>Tab</kbd> in and use the arrows.</p>
+    Click a column header to sort. Or <kbd>Tab</kbd> in and use the arrows.
+    "Remove all" asks before it runs (<kbd>Esc</kbd> cancels), and
+    <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</p>
   <div id="services"></div>
 </main>
 <script type="module">
@@ -41,19 +45,26 @@
   const source = await (await fetch("../../../examples/ops-dashboard.wui.json")).text();
   const patch = await (await fetch("../../../examples/ops-dashboard.patch.json")).text();
   const log = document.querySelector("#log");
-  let doc = Document.fromJson(source, { catalog: "desktop" });
+  const doc = Document.fromJson(source, { catalog: "desktop" });
 
   const view = mount(document.querySelector("#app"), doc, {
     width: 760,
     height: 480,
     onCommand: ({ command }) => (log.textContent = `Command: ${command}`),
   });
-  document.querySelector("#patch").onclick = () => {
-    const next = Document.fromJson(source, { catalog: "desktop" }).apply(patch);
-    view.update((doc = next));
+  // The buttons hand over whole documents; `update` diffs them into the
+  // smallest patch, so only what changed moves, and each step can be undone.
+  const show = (label, change) => {
+    const patch = change();
+    if (patch) log.textContent = `${label}: ${patch.operations.length} operations`;
+    view.update();
   };
-  document.querySelector("#revert").onclick = () =>
-    view.update((doc = Document.fromJson(source, { catalog: "desktop" })));
+  document.querySelector("#patch").onclick = () =>
+    show("Patch", () =>
+      doc.update(Document.fromJson(source, { catalog: "desktop" }).apply(patch).toJson()));
+  document.querySelector("#revert").onclick = () => show("Revert", () => doc.update(source));
+  document.querySelector("#undo").onclick = () => show("Undo", () => doc.undo());
+  document.querySelector("#redo").onclick = () => show("Redo", () => doc.redo());
 
   // A second document: Enter in the search field runs the "filter" command
   // with the text; we answer with a patch that replaces the table rows.
@@ -68,12 +79,20 @@
       { id: "q", type: "input", props: { label: "Search services", placeholder: "Name or region, then Enter" },
         actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "filter" } }] },
       { id: "svc", type: "table", props: { columns: ["Service", "Region", "Req/s", "p95 ms"], rows: all } },
+      { id: "wipe", type: "button", props: { label: "Remove all", variant: "secondary", confirm: "Really remove all?" },
+        actions: [{ on: "press", action: { kind: "invoke_registered_command", command_id: "wipe" } }] },
     ] },
   }, { catalog: "desktop" });
   const table = mount(document.querySelector("#services"), services, {
     width: 760,
-    height: 380,
+    height: 440,
     onCommand: ({ command, args }) => {
+      if (command === "wipe") {
+        services.set("svc", "rows", []);
+        table.update();
+        log.textContent = "Removed every service. Ctrl+Z brings them back.";
+        return;
+      }
       if (command !== "filter") return;
       const needle = (args?.value ?? "").toLowerCase();
       const rows = all.filter(([name, region]) => (name + " " + region).includes(needle));

@@ -333,6 +333,10 @@ Give a button a `confirm` text and its command needs two presses: the
 first turns the button red and shows the question, the second runs it.
 Pressing anything else, tabbing away or Escape cancels.
 
+<p align="center">
+  <img src="assets/confirm.gif" width="560" alt="A Remove all button turns red and asks Really remove all?, the second press empties the table, and undo brings the rows back">
+</p>
+
 ```rust
 use weaver_genui::prelude::*;
 
