@@ -1,0 +1,402 @@
+//! MCP server (stdio, newline-delimited JSON-RPC 2.0) that lets agents open
+//! native weaver-genui windows, update them with patches and read back what
+//! the user clicked. Each window is a `weaver-genui-view` process started
+//! next to this binary; windows outlive the MCP session.
+
+use genui_mcp::{prepare_document, request, socket_dir, socket_path, valid_window_id};
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use weaver_genui::tiles::catalog_json;
+
+const PROTOCOL: &str = "2025-06-18";
+const SUPPORTED: [&str; 4] = ["2025-06-18", "2025-03-26", "2024-11-05", "2025-11-25"];
+
+const GUIDE: &str = r#"weaver-genui windows show a declarative UI document (desktop profile) in a native window on the user's desktop. Use them to show what you are doing: the task, a steps list, progress, the files you touch, commands you run, and approvals you need. Keep one window per task and update it with patches as you work; do not reopen it for every change.
+
+Document: {"root": NODE} (version/profile/revision/document_id are filled in for you).
+NODE: {"id": "unique-id", "type": TYPE, "props": {...}, "children": [NODE...]?, "actions": [...]?, "emphasis": "low"|"normal"|"high"?}
+Ids: letters, digits, _ - . : /  (unique in the document). At most 80 nodes, depth 6.
+
+Layout types (children allowed): column, row   props: gap = none|small|medium|large
+Leaf types and props (req = required):
+  heading   text(req)
+  text      text(req), tone = normal|muted|success|warning|danger
+  markdown  text(req)
+  diff      text(req, unified diff), title
+  value     label(req), value(req, number or text), unit
+  meter     label(req), value(req, number), min, max, unit
+  progress  label(req), value (0..1; omit or indeterminate=true for unknown), eta_s
+  status    label(req), state(req) = idle|running|waiting|attention|done|failed, detail
+  kv        rows(req) = [{"label": "...", "value": scalar}]
+  table     columns(req) = ["A","B"], rows(req) = [["a1","b1"], ...]
+  log       lines(req) = ["..."], title
+  checklist items(req) = [{"label": "...", "done": bool}], title
+  steps     steps(req) = [{"label": "...", "state": pending|running|done|failed|skipped}]
+  chart     series(req) = [numbers], label, unit
+  button    label(req), style = primary|secondary|danger      events: press
+  toggle    label(req), on                                    events: change
+  approval  title(req), detail, command                       events: approve, deny
+Actions (how the user talks back): "actions": [{"on": "press", "action": {"kind": "emit", "event": "stop", "confirm": true}}]
+  confirm=true makes the window ask the user before the event is delivered. Read events with genui_get_events.
+
+Patch operations (genui_patch_window):
+  {"op": "set_property", "node_id": "build.progress", "path": "/props/value", "value": 0.4}
+  {"op": "set_property", "node_id": "state", "path": "/emphasis", "value": "high"}
+  {"op": "insert_node", "parent_id": "root", "node": NODE, "after": "sibling-id"}   (or "before"; neither = append)
+  {"op": "remove_node", "node_id": "approval"}
+  {"op": "move_node", "node_id": "x", "parent_id": "root", "before": "y"}
+  {"op": "replace_node", "node_id": "x", "node": NODE}
+A patch applies all its operations or none. Motion is automatic: new nodes enter, removed nodes exit, values animate, layout changes move smoothly.
+
+Example document:
+{"root": {"id": "root", "type": "column", "props": {"gap": "medium"}, "children": [
+  {"id": "title", "type": "heading", "props": {"text": "Fix the login bug"}},
+  {"id": "state", "type": "status", "props": {"label": "Agent", "state": "running", "detail": "reading auth.rs"}},
+  {"id": "progress", "type": "progress", "props": {"label": "Plan", "value": 0.25}},
+  {"id": "plan", "type": "steps", "props": {"steps": [
+    {"label": "Reproduce", "state": "done"}, {"label": "Find the cause", "state": "running"},
+    {"label": "Fix and test", "state": "pending"}]}},
+  {"id": "stop", "type": "button", "props": {"label": "Stop", "style": "danger"},
+   "actions": [{"on": "press", "action": {"kind": "emit", "event": "stop", "confirm": true}}]}]}}"#;
+
+fn tools() -> Value {
+    let id = json!({ "type": "string", "description": "Window id: lowercase letters, digits, - and _ (max 48)." });
+    let document = json!({
+        "type": "object",
+        "description": "A weaver-genui document: {\"root\": NODE}. See genui_catalog for the components.",
+    });
+    json!([
+        {
+            "name": "genui_catalog",
+            "description": "How to write weaver-genui documents and patches, plus the full desktop component catalog (props, types, events). Read this before your first window.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "genui_open_window",
+            "description": format!("Open a native window on the user's desktop showing a UI document. Returns the window id. Use it to show the user what you are working on, then keep it current with genui_patch_window.\n\n{GUIDE}"),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "Window title." },
+                    "document": document,
+                    "window_id": id,
+                    "width": { "type": "number", "description": "Width in px (default 460)." },
+                    "height": { "type": "number", "description": "Height in px. Omit to fit the content." },
+                },
+                "required": ["title", "document"],
+            },
+        },
+        {
+            "name": "genui_patch_window",
+            "description": "Apply patch operations to a window's document (set_property, insert_node, remove_node, move_node, replace_node). All operations apply or none. Returns the new revision.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "window_id": id,
+                    "operations": { "type": "array", "items": { "type": "object" }, "minItems": 1 },
+                    "base_revision": { "type": "integer", "description": "Optional: reject the patch if the document has moved past this revision." },
+                },
+                "required": ["window_id", "operations"],
+            },
+        },
+        {
+            "name": "genui_set_document",
+            "description": "Replace a window's whole document. Nodes with the same id animate from their old state; prefer genui_patch_window for small changes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "window_id": id, "document": document },
+                "required": ["window_id", "document"],
+            },
+        },
+        {
+            "name": "genui_get_events",
+            "description": "Read what the user did in a window: button presses, approvals, denials, toggles (events declared with `actions`). Events are removed once read. wait_seconds > 0 blocks until an event arrives or the time runs out (max 120).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "window_id": id,
+                    "wait_seconds": { "type": "number", "minimum": 0, "maximum": 120 },
+                },
+                "required": ["window_id"],
+            },
+        },
+        {
+            "name": "genui_list_windows",
+            "description": "List the open weaver-genui windows (from any agent session) with title and revision.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "genui_close_window",
+            "description": "Close a window.",
+            "inputSchema": { "type": "object", "properties": { "window_id": id }, "required": ["window_id"] },
+            "annotations": { "destructiveHint": true },
+        },
+    ])
+}
+
+type ToolResult = Result<Value, String>;
+
+fn str_arg<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
+    args.get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("missing string argument `{name}`"))
+}
+
+fn window_arg(args: &Value) -> Result<String, String> {
+    let id = str_arg(args, "window_id")?;
+    if !valid_window_id(id) {
+        return Err(format!(
+            "invalid window_id `{id}`: use lowercase letters, digits, - and _"
+        ));
+    }
+    Ok(id.to_string())
+}
+
+fn slug(title: &str) -> String {
+    let mut out = String::new();
+    for c in title.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+        if out.len() >= 32 {
+            break;
+        }
+    }
+    let out = out.trim_end_matches('-').to_string();
+    if out.is_empty() {
+        "window".into()
+    } else {
+        out
+    }
+}
+
+fn is_open(id: &str) -> bool {
+    request(id, &json!({ "op": "info" }), Duration::from_secs(2)).is_ok()
+}
+
+fn spawn_view(id: &str, title: &str, args: &Value) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let view = exe.with_file_name("weaver-genui-view");
+    let dir = socket_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let log = std::fs::File::create(dir.join(format!("{id}.log"))).map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(&view);
+    cmd.args(["--id", id, "--title", title])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log)
+        .process_group(0);
+    if let Some(w) = args.get("width").and_then(Value::as_f64) {
+        cmd.args(["--width", &w.clamp(200.0, 2400.0).to_string()]);
+    }
+    if let Some(h) = args.get("height").and_then(Value::as_f64) {
+        cmd.args(["--height", &h.clamp(120.0, 1600.0).to_string()]);
+    }
+    cmd.spawn()
+        .map_err(|e| format!("cannot start {}: {e}", view.display()))?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if is_open(id) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let log = std::fs::read_to_string(dir.join(format!("{id}.log"))).unwrap_or_default();
+    Err(format!(
+        "the window did not start within 10 s. {}",
+        log.trim()
+    ))
+}
+
+fn open_window(args: &Value) -> ToolResult {
+    let title = str_arg(args, "title")?;
+    let document = args.get("document").ok_or("missing argument `document`")?;
+    let id = match args.get("window_id").and_then(Value::as_str) {
+        Some(id) if valid_window_id(id) => id.to_string(),
+        Some(id) => return Err(format!("invalid window_id `{id}`")),
+        None => {
+            let base = slug(title);
+            let mut id = base.clone();
+            let mut n = 2;
+            while is_open(&id) {
+                id = format!("{base}-{n}");
+                n += 1;
+            }
+            id
+        }
+    };
+    if is_open(&id) {
+        return Err(format!(
+            "window `{id}` is already open: patch it, or use genui_set_document"
+        ));
+    }
+    // Validate before opening anything.
+    let text = prepare_document(document, &id)?;
+    spawn_view(&id, title, args)?;
+    match request(
+        &id,
+        &json!({ "op": "load", "document": text }),
+        Duration::from_secs(5),
+    ) {
+        Ok(reply) => Ok(json!({ "window_id": id, "revision": reply["revision"] })),
+        Err(e) => {
+            let _ = request(&id, &json!({ "op": "close" }), Duration::from_secs(2));
+            Err(e)
+        }
+    }
+}
+
+fn call(name: &str, args: &Value) -> ToolResult {
+    match name {
+        "genui_catalog" => Ok(json!({
+            "guide": GUIDE,
+            "catalog": serde_json::from_str::<Value>(&catalog_json()).unwrap_or(Value::Null),
+        })),
+        "genui_open_window" => open_window(args),
+        "genui_patch_window" => {
+            let id = window_arg(args)?;
+            let mut req = json!({ "op": "patch", "operations": args.get("operations").cloned().unwrap_or(Value::Null) });
+            if let Some(base) = args.get("base_revision") {
+                req["base_revision"] = base.clone();
+            }
+            let reply = request(&id, &req, Duration::from_secs(5))?;
+            Ok(json!({ "window_id": id, "revision": reply["revision"] }))
+        }
+        "genui_set_document" => {
+            let id = window_arg(args)?;
+            let text = prepare_document(
+                args.get("document").ok_or("missing argument `document`")?,
+                &id,
+            )?;
+            let reply = request(
+                &id,
+                &json!({ "op": "load", "document": text }),
+                Duration::from_secs(5),
+            )?;
+            Ok(json!({ "window_id": id, "revision": reply["revision"] }))
+        }
+        "genui_get_events" => {
+            let id = window_arg(args)?;
+            let wait = args
+                .get("wait_seconds")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+                .clamp(0.0, 120.0);
+            let ms = (wait * 1000.0) as u64;
+            let reply = request(
+                &id,
+                &json!({ "op": "events", "wait_ms": ms }),
+                Duration::from_millis(ms + 5000),
+            )?;
+            Ok(json!({ "window_id": id, "events": reply["events"], "closed": reply["closed"] }))
+        }
+        "genui_list_windows" => {
+            let mut windows = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(socket_dir()) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    let Some(id) = name.strip_suffix(".sock") else {
+                        continue;
+                    };
+                    match request(id, &json!({ "op": "info" }), Duration::from_secs(2)) {
+                        Ok(info) => windows.push(json!({
+                            "window_id": id,
+                            "title": info["title"],
+                            "revision": info["revision"],
+                            "pending_events": info["pending_events"],
+                        })),
+                        Err(_) => {
+                            let _ = std::fs::remove_file(socket_path(id));
+                        }
+                    }
+                }
+            }
+            Ok(json!({ "windows": windows }))
+        }
+        "genui_close_window" => {
+            let id = window_arg(args)?;
+            request(&id, &json!({ "op": "close" }), Duration::from_secs(5))?;
+            Ok(json!({ "window_id": id, "closed": true }))
+        }
+        _ => Err(format!("unknown tool `{name}`")),
+    }
+}
+
+fn handle(msg: &Value) -> Option<Value> {
+    let id = msg.get("id").cloned();
+    let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+    // Notifications get no reply.
+    let id = id?;
+    let result = match method {
+        "initialize" => {
+            let asked = msg["params"]["protocolVersion"]
+                .as_str()
+                .unwrap_or(PROTOCOL);
+            let version = if SUPPORTED.contains(&asked) {
+                asked
+            } else {
+                PROTOCOL
+            };
+            Ok(json!({
+                "protocolVersion": version,
+                "capabilities": { "tools": { "listChanged": false } },
+                "serverInfo": { "name": "weaver-genui", "version": env!("CARGO_PKG_VERSION") },
+                "instructions": "Open native UI windows on the user's desktop to show what you are doing (genui_open_window), keep them current with genui_patch_window, and read the user's answers with genui_get_events. Call genui_catalog for the component reference.",
+            }))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/call" => {
+            let params = &msg["params"];
+            let name = params["name"].as_str().unwrap_or("");
+            let empty = json!({});
+            let args = params.get("arguments").unwrap_or(&empty);
+            let (text, is_error) = match call(name, args) {
+                Ok(value) => (
+                    serde_json::to_string_pretty(&value).unwrap_or_default(),
+                    false,
+                ),
+                Err(e) => (e, true),
+            };
+            Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+        }
+        _ => Err(json!({ "code": -32601, "message": format!("method not found: {method}") })),
+    };
+    Some(match result {
+        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+    })
+}
+
+fn main() {
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(Value::Array(batch)) => {
+                let replies: Vec<Value> = batch.iter().filter_map(handle).collect();
+                (!replies.is_empty()).then_some(Value::Array(replies))
+            }
+            Ok(msg) => handle(&msg),
+            Err(e) => Some(json!({
+                "jsonrpc": "2.0", "id": null,
+                "error": { "code": -32700, "message": format!("parse error: {e}") },
+            })),
+        };
+        if let Some(reply) = reply {
+            let _ = writeln!(stdout, "{reply}");
+            let _ = stdout.flush();
+        }
+    }
+}

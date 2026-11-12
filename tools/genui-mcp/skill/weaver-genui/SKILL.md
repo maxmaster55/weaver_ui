@@ -1,0 +1,145 @@
+---
+name: weaver-genui
+description: Show the user what you are doing in native desktop windows through the weaver-genui MCP server (genui_* tools). Use when a task runs for more than a few steps, when the user asks to see progress, a dashboard, a review, or a status window, when you need the user to approve something outside the terminal, or when they mention genui, weaver-genui, agent tiles or "a window". Covers document recipes, patching as you work, reading the user's clicks, and the rules the validator enforces.
+---
+
+# weaver-genui windows
+
+The `weaver-genui` MCP server opens native windows on the user's desktop. Each
+window shows one declarative UI document; you change it with patches, and the
+user answers through buttons and approvals that you read back as events.
+Windows follow the system theme (Noctalia palette, fonts, corners) and animate
+on their own: never try to animate by sending many small patches.
+
+## When to open a window
+
+- A task with several steps or longer than a minute: open one **task window**
+  at the start, patch it at each milestone, leave it in its final state at the
+  end.
+- A change that needs a decision: a **review window** with the diff and an
+  `approval` node, then wait for the answer.
+- Watching something live (a build, tests, a service): a **dashboard window**.
+
+One window per task. Reuse it (patch or `genui_set_document`); do not open a
+new window for every update. Do not open windows for one-line answers.
+
+## Tools
+
+| Tool | Use |
+| --- | --- |
+| `genui_open_window(title, document, window_id?, width?, height?)` | Open a window. Pick a stable `window_id` slug (`fix-login`, not `window-1`). Height fits the content when omitted. |
+| `genui_patch_window(window_id, operations)` | Change it. All operations apply or none. |
+| `genui_set_document(window_id, document)` | Replace everything (nodes with the same id animate from their old state). |
+| `genui_get_events(window_id, wait_seconds?)` | Read clicks. `wait_seconds` (max 120) blocks until one arrives. |
+| `genui_list_windows()` | Find windows, including ones from earlier sessions. |
+| `genui_close_window(window_id)` | Close one. |
+| `genui_catalog()` | Full component reference, if the summary below is not enough. |
+
+## Document shape
+
+`{"root": NODE}`; the envelope (version, profile, revision, document_id) is
+filled in. `NODE = {"id", "type", "props", "children"?, "actions"?, "emphasis"?}`.
+
+- Ids are unique, made of letters, digits and `_ - . : /`.
+- At most 80 nodes, depth 6; text props are capped (log lines, table rows).
+- Layout: `column` and `row` with `gap` = `none|small|medium|large`. A `row`
+  splits its width evenly, so keep rows to 2 or 3 short leaves.
+
+Leaves (req = required):
+
+| Type | Props |
+| --- | --- |
+| `heading` | text(req) |
+| `text` | text(req), tone = normal, muted, success, warning or danger |
+| `markdown` | text(req) |
+| `diff` | text(req, unified diff), title |
+| `value` | label(req), value(req), unit |
+| `meter` | label(req), value(req), min, max, unit |
+| `progress` | label(req), value 0..1 (omit for indeterminate), eta_s |
+| `status` | label(req), state(req) = idle, running, waiting, attention, done or failed; detail |
+| `kv` | rows(req) = `[{"label", "value"}]` |
+| `table` | columns(req), rows(req) = `[["a", "b"], ...]` |
+| `log` | lines(req), title (the window shows the last 8 lines) |
+| `checklist` | items(req) = `[{"label", "done"}]`, title |
+| `steps` | steps(req) = `[{"label", "state": pending, running, done, failed or skipped}]` |
+| `chart` | series(req, numbers), label, unit |
+| `button` | label(req), style = primary, secondary or danger; event `press` |
+| `toggle` | label(req), on; event `change` |
+| `approval` | title(req), detail, command; events `approve`, `deny` |
+
+## Rules the validator enforces (errors come back as tool errors)
+
+- A `danger` button's action must have `"confirm": true`.
+- Actions: `[{"on": "press", "action": {"kind": "emit", "event": "stop", "confirm": true}}]`.
+  `on` must be one of the component's events. `confirm` makes the window ask the
+  user first.
+- Every required prop present with the right type; unknown props and
+  component types are rejected.
+- `state` values must come from the lists above (no `stopped`, `paused`).
+
+## Patches
+
+```json
+{"op": "set_property", "node_id": "progress", "path": "/props/value", "value": 0.6}
+{"op": "set_property", "node_id": "state", "path": "/emphasis", "value": "high"}
+{"op": "insert_node", "parent_id": "root", "after": "state", "node": NODE}
+{"op": "remove_node", "node_id": "approve"}
+{"op": "move_node", "node_id": "log", "parent_id": "root", "before": "stop"}
+{"op": "replace_node", "node_id": "files", "node": NODE}
+```
+
+Batch everything that changed at one milestone into one patch: the window
+animates the whole change together. Lists (`steps`, `lines`, `rows`) are
+replaced whole with `set_property`.
+
+## Recipes
+
+**Task window** (open at the start):
+
+```json
+{"root": {"id": "root", "type": "column", "props": {"gap": "medium"}, "children": [
+  {"id": "title", "type": "heading", "props": {"text": "Fix the flaky login test"}},
+  {"id": "state", "type": "status", "props": {"label": "Claude", "state": "running", "detail": "reading tests/login.rs"}},
+  {"id": "progress", "type": "progress", "props": {"label": "Plan", "value": 0.1}},
+  {"id": "plan", "type": "steps", "props": {"steps": [
+    {"label": "Reproduce", "state": "running"}, {"label": "Find the cause", "state": "pending"},
+    {"label": "Fix and test", "state": "pending"}]}},
+  {"id": "log", "type": "log", "props": {"title": "Commands", "lines": ["$ cargo test login"]}},
+  {"id": "stop", "type": "button", "props": {"label": "Stop", "style": "danger"},
+   "actions": [{"on": "press", "action": {"kind": "emit", "event": "stop", "confirm": true}}]}]}}
+```
+
+At each milestone patch `progress`, `plan`, `state.detail` and `log`. At the
+end set `state` to `done` (or `failed` with the reason), `progress` to 1, and
+remove `stop`. Between milestones, check `genui_get_events(window_id)` (no
+wait) for a `stop` event and honour it.
+
+**Asking for approval**: insert an `approval` node (or open a review window
+with a `diff`), then `genui_get_events(window_id, wait_seconds=120)`. Repeat
+the wait if nothing arrived; tell the user in the terminal that you are
+waiting. `approve`/`deny` arrive as `{"kind": "emit", "event": ...}`. Remove
+the approval node afterwards and show the outcome with a `status`.
+
+**Dashboard**: `row` of `value`s for headline numbers, `meter` for bounded
+readings, `chart` for history (send the whole series, last ~24 points),
+`table` for lists. Insert a `status` with `emphasis: "high"` for an incident
+and remove it when it clears.
+
+## Events
+
+`{"kind": "emit", "node_id", "event", "value", "time"}` for actions;
+`{"kind": "closed"}` when the user closed the window (stop patching it);
+`{"kind": "error", ...}` when an interaction was rejected. Events are removed
+once read.
+
+## Setup (if the tools are missing)
+
+```sh
+cd /mnt/data/proj/weaver/weaver-genui/tools/genui-mcp
+cargo build --release --offline
+claude mcp add -s user weaver-genui -- "$PWD/mcp.sh"
+```
+
+Then reconnect with `/mcp`. `python3 examples/demo.py` plays a scripted demo
+with four windows. Windows live in `$XDG_RUNTIME_DIR/weaver-genui/`; each has
+a `.log` file for errors.

@@ -1,0 +1,13 @@
+{"root": {"id": "root", "type": "column", "props": {"gap": "medium"}, "children": [
+  {"id": "title", "type": "heading", "props": {"text": "Fix the flaky login test"}},
+  {"id": "state", "type": "status", "props": {"label": "Agent", "state": "running", "detail": "reading tests/login.rs"}},
+  {"id": "progress", "type": "progress", "props": {"label": "Plan", "value": 0.1}},
+  {"id": "plan", "type": "steps", "props": {"steps": [
+    {"label": "Reproduce the failure", "state": "running"},
+    {"label": "Find the race", "state": "pending"},
+    {"label": "Fix and run the suite 50 times", "state": "pending"},
+    {"label": "Open a pull request", "state": "pending"}]}},
+  {"id": "files", "type": "kv", "props": {"rows": [{"label": "Files read", "value": 3}, {"label": "Files changed", "value": 0}]}},
+  {"id": "log", "type": "log", "props": {"title": "Commands", "lines": ["$ cargo test login -- --nocapture"]}},
+  {"id": "stop", "type": "button", "props": {"label": "Stop", "style": "danger"},
+   "actions": [{"on": "press", "action": {"kind": "emit", "event": "stop", "confirm": true}}]}]}}

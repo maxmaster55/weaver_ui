@@ -1,0 +1,24 @@
+[package]
+name = "weaver-genui-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "MCP server that lets agents open native weaver-genui windows, plus the window renderer"
+publish = false
+
+[lib]
+name = "genui_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "weaver-genui-mcp"
+path = "src/bin/weaver-genui-mcp.rs"
+
+[[bin]]
+name = "weaver-genui-view"
+path = "src/bin/weaver-genui-view.rs"
+
+[dependencies]
+weaver-genui = { path = "../..", features = ["motion"] }
+eframe = { version = "=0.28.1", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
+serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }

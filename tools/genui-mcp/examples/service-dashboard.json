@@ -1,0 +1,12 @@
+{"root": {"id": "root", "type": "column", "props": {"gap": "medium"}, "children": [
+  {"id": "title", "type": "heading", "props": {"text": "api service"}},
+  {"id": "tops", "type": "row", "props": {"gap": "small"}, "children": [
+    {"id": "rps", "type": "value", "props": {"label": "Requests / s", "value": 1240}},
+    {"id": "p95", "type": "value", "props": {"label": "p95 latency", "value": 182, "unit": "ms"}},
+    {"id": "errors", "type": "value", "props": {"label": "Errors", "value": 3}}]},
+  {"id": "cpu", "type": "meter", "props": {"label": "CPU", "value": 42, "min": 0, "max": 100, "unit": "%"}},
+  {"id": "latency", "type": "chart", "props": {"label": "Latency", "unit": "ms", "series": [160, 170, 165, 180, 175, 190, 185, 170, 168, 182]}},
+  {"id": "hosts", "type": "table", "props": {"columns": ["Host", "Region", "Status"], "rows": [
+    ["api-1", "eu-west", "healthy"], ["api-2", "eu-west", "healthy"], ["api-3", "us-east", "healthy"]]}},
+  {"id": "alerts", "type": "toggle", "props": {"label": "Send alerts to me", "on": true},
+   "actions": [{"on": "change", "action": {"kind": "emit", "event": "alerts"}}]}]}}

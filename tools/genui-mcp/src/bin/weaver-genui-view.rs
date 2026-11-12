@@ -1,0 +1,246 @@
+//! One native weaver-genui window. Started by the MCP server; listens on a
+//! Unix socket for one JSON request per line:
+//!
+//! - `{"op":"load","document":"<json text>"}` -> `{"ok":true,"revision":n}`
+//! - `{"op":"patch","operations":[..],"base_revision":n?}` -> `{"ok":true,"revision":n}`
+//! - `{"op":"events","wait_ms":n?}` -> `{"ok":true,"events":[..],"closed":bool}`
+//! - `{"op":"info"}` -> `{"ok":true,"title":..,"revision":..,"pid":..}`
+//! - `{"op":"close"}` -> `{"ok":true}`
+//!
+//! Usage: weaver-genui-view --id ID [--title T] [--width W] [--height H]
+
+use eframe::egui;
+use genui_mcp::model::{Model, Shared};
+use genui_mcp::render::View;
+use genui_mcp::{socket_path, valid_window_id};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+const MAX_REQUEST: usize = 1 << 20;
+const MAX_WAIT_MS: u64 = 120_000;
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
+fn handle(shared: &Shared, req: &Value) -> Value {
+    let (lock, cvar) = &**shared;
+    let op = req.get("op").and_then(Value::as_str).unwrap_or("");
+    let fail = |e: String| json!({ "ok": false, "error": e });
+    match op {
+        "load" => {
+            let Some(text) = req.get("document").and_then(Value::as_str) else {
+                return fail("load needs `document` as JSON text".into());
+            };
+            match lock.lock().unwrap().load(text) {
+                Ok(revision) => json!({ "ok": true, "revision": revision }),
+                Err(e) => fail(e),
+            }
+        }
+        "patch" => {
+            let ops = req.get("operations").cloned().unwrap_or(Value::Null);
+            let base = req.get("base_revision").and_then(Value::as_i64);
+            match lock.lock().unwrap().patch(&ops, base) {
+                Ok(revision) => json!({ "ok": true, "revision": revision }),
+                Err(e) => fail(e),
+            }
+        }
+        "events" => {
+            let wait = req
+                .get("wait_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                .min(MAX_WAIT_MS);
+            let deadline = Instant::now() + Duration::from_millis(wait);
+            let mut m = lock.lock().unwrap();
+            while m.events.is_empty() && !m.closed {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                m = cvar.wait_timeout(m, left).unwrap().0;
+            }
+            let events: Vec<Value> = m.events.drain(..).collect();
+            json!({ "ok": true, "events": events, "closed": m.closed })
+        }
+        "info" => {
+            let m = lock.lock().unwrap();
+            json!({
+                "ok": true,
+                "title": m.title,
+                "revision": m.revision(),
+                "document_id": m.doc.as_ref().map(|d| d.document_id.clone()),
+                "pending_events": m.events.len(),
+                "pid": std::process::id(),
+            })
+        }
+        "close" => {
+            let mut m = lock.lock().unwrap();
+            m.close_requested = true;
+            if let Some(ctx) = &m.repaint {
+                ctx.request_repaint();
+            }
+            // A window that is not on screen may not draw again soon; do
+            // not wait for it.
+            let shared = shared.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                finish(&shared);
+                std::process::exit(0);
+            });
+            json!({ "ok": true })
+        }
+        _ => fail(format!("unknown op `{op}`")),
+    }
+}
+
+/// Marks the window closed, wakes waiting agents, removes the socket.
+fn finish(shared: &Shared) {
+    let (lock, cvar) = &**shared;
+    let id = {
+        let mut m = lock.lock().unwrap();
+        if !m.closed {
+            m.closed = true;
+            m.push_event(json!({ "kind": "closed" }));
+        }
+        cvar.notify_all();
+        m.id.clone()
+    };
+    let _ = std::fs::remove_file(socket_path(&id));
+    // Give waiting agents a moment to read the close event.
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+fn serve(shared: Shared, stream: UnixStream) {
+    let mut reader = BufReader::new(stream.try_clone().expect("socket clone"));
+    let mut writer = stream;
+    loop {
+        let mut line = String::new();
+        match (&mut reader).take(MAX_REQUEST as u64).read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(req) => handle(&shared, &req),
+            Err(e) => json!({ "ok": false, "error": format!("bad request: {e}") }),
+        };
+        let mut out = reply.to_string();
+        out.push('\n');
+        if writer.write_all(out.as_bytes()).is_err() {
+            return;
+        }
+    }
+}
+
+struct App {
+    shared: Shared,
+    view: View,
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.view.ui(ctx, &self.shared);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(id) = arg(&args, "--id").filter(|id| valid_window_id(id)) else {
+        eprintln!("usage: weaver-genui-view --id <a-z0-9_-> [--title T] [--width W] [--height H]");
+        std::process::exit(2);
+    };
+    let title = arg(&args, "--title").unwrap_or_else(|| id.clone());
+    let width: f32 = arg(&args, "--width")
+        .and_then(|w| w.parse().ok())
+        .unwrap_or(460.0);
+    let height: Option<f32> = arg(&args, "--height").and_then(|h| h.parse().ok());
+
+    let path = socket_path(&id);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if UnixStream::connect(&path).is_ok() {
+        eprintln!("window {id} is already open");
+        std::process::exit(1);
+    }
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap_or_else(|e| {
+        eprintln!("cannot listen on {}: {e}", path.display());
+        std::process::exit(1);
+    });
+
+    let shared: Shared = Arc::new((
+        Mutex::new(Model::new(id.clone(), title.clone())),
+        Condvar::new(),
+    ));
+    {
+        let shared = shared.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let shared = shared.clone();
+                std::thread::spawn(move || serve(shared, stream));
+            }
+        });
+    }
+
+    // Wait briefly for the first document so the window can open at the
+    // height that fits it: tiling compositors (niri) fix a floating
+    // window's size when it opens.
+    let theme = genui_mcp::theme::Theme::load();
+    let opening_height = height.unwrap_or_else(|| {
+        let (lock, cvar) = &*shared;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut m = lock.lock().unwrap();
+        while m.doc.is_none() && Instant::now() < deadline {
+            m = cvar.wait_timeout(m, Duration::from_millis(50)).unwrap().0;
+        }
+        m.doc
+            .as_ref()
+            .map_or(240.0, |doc| {
+                genui_mcp::render::measure(&theme, &doc.root, width)
+            })
+            .clamp(120.0, 900.0)
+            .round()
+    });
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(&title)
+            .with_app_id("weaver-genui-view")
+            .with_inner_size([width, opening_height])
+            // A fixed-size window: tiling compositors such as niri open it
+            // floating at its own size instead of stretching it to a
+            // column. The window resizes itself to fit its content.
+            .with_min_inner_size([width, opening_height])
+            .with_max_inner_size([width, opening_height]),
+        ..Default::default()
+    };
+    let mut view = View::default();
+    view.auto_height = height.is_none();
+    view.theme = theme;
+    view.asked_height = opening_height;
+    eprintln!("theme: {}", view.theme.name);
+    let app_shared = shared.clone();
+    let result = eframe::run_native(
+        &title,
+        options,
+        Box::new(move |cc| {
+            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            app_shared.0.lock().unwrap().repaint = Some(cc.egui_ctx.clone());
+            Ok(Box::new(App {
+                shared: app_shared,
+                view,
+            }))
+        }),
+    );
+
+    finish(&shared);
+    if let Err(e) = result {
+        eprintln!("window error: {e}");
+        std::process::exit(1);
+    }
+}

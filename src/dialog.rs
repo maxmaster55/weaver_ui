@@ -38,7 +38,8 @@ pub(crate) fn is_open(doc: &Document, node: &Node) -> bool {
 }
 
 /// Ids of every node inside a closed dialog (and the closed dialogs).
-#[cfg_attr(not(feature = "motion"), allow(dead_code))]
+// Used by the animated scene, which needs both `svg` and `motion`.
+#[cfg_attr(not(all(feature = "svg", feature = "motion")), allow(dead_code))]
 pub(crate) fn hidden_ids(doc: &Document) -> std::collections::HashSet<String> {
     fn walk(
         doc: &Document,

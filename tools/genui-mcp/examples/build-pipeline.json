@@ -1,0 +1,8 @@
+{"root": {"id": "root", "type": "column", "props": {"gap": "medium"}, "children": [
+  {"id": "title", "type": "heading", "props": {"text": "Release 0.5.0"}},
+  {"id": "state", "type": "status", "props": {"label": "Pipeline", "state": "running", "detail": "building"}},
+  {"id": "stages", "type": "row", "props": {"gap": "small"}, "children": [
+    {"id": "build", "type": "progress", "props": {"label": "Build", "value": 0.05}},
+    {"id": "test", "type": "progress", "props": {"label": "Test", "value": 0}},
+    {"id": "package", "type": "progress", "props": {"label": "Package", "value": 0}}]},
+  {"id": "artifacts", "type": "table", "props": {"columns": ["Artifact", "Size"], "rows": []}}]}}

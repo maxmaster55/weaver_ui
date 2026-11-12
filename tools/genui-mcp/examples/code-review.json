@@ -1,0 +1,9 @@
+{"root": {"id": "root", "type": "column", "props": {"gap": "medium"}, "children": [
+  {"id": "title", "type": "heading", "props": {"text": "Proposed change: session expiry"}},
+  {"id": "summary", "type": "text", "props": {"text": "Tokens were compared against local time; this uses UTC and adds a 30 s grace period.", "tone": "muted"}},
+  {"id": "diff", "type": "diff", "props": {"title": "src/auth/session.rs", "text": "@@ -41,7 +41,8 @@ impl Session {\n     pub fn is_expired(&self) -> bool {\n-        self.expires_at < Local::now()\n+        let now = Utc::now();\n+        self.expires_at + GRACE < now\n     }\n }"}},
+  {"id": "checks", "type": "checklist", "props": {"title": "Checks", "items": [
+    {"label": "cargo test", "done": true}, {"label": "cargo clippy", "done": true}, {"label": "manual login test", "done": false}]}},
+  {"id": "apply", "type": "approval", "props": {"title": "Apply this change?", "detail": "Writes src/auth/session.rs and commits on branch fix/session-expiry.", "command": "git commit -am \"Use UTC for session expiry\""},
+   "actions": [{"on": "approve", "action": {"kind": "emit", "event": "apply", "confirm": true}},
+               {"on": "deny", "action": {"kind": "emit", "event": "reject"}}]}]}}

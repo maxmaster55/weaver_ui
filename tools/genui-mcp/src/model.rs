@@ -1,0 +1,185 @@
+//! A window's state, shared by the socket threads (which apply documents and
+//! patches) and the UI thread (which lays out, ticks and draws). Changes are
+//! applied off the UI thread, so agents get replies even while the window is
+//! hidden and not drawing.
+
+use crate::{check_document, to_value};
+use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
+use weaver_genui::motion::TileMotion;
+use weaver_genui::tiles::Interaction;
+use weaver_genui::{parse_patch, Activation, Document, Node};
+
+/// How many unread events a window keeps.
+pub const MAX_EVENTS: usize = 256;
+
+pub struct Model {
+    pub id: String,
+    pub title: String,
+    pub start: Instant,
+    pub doc: Option<Document>,
+    pub motion: TileMotion,
+    /// Every node seen, so exiting nodes can still be drawn.
+    pub nodes: HashMap<String, Node>,
+    pub events: VecDeque<Value>,
+    /// The window is gone (closed by the user or by an agent).
+    pub closed: bool,
+    /// An agent asked the window to close.
+    pub close_requested: bool,
+    /// Wakes the UI thread after a change.
+    pub repaint: Option<eframe::egui::Context>,
+}
+
+pub type Shared = Arc<(Mutex<Model>, Condvar)>;
+
+impl Model {
+    pub fn new(id: String, title: String) -> Self {
+        Model {
+            id,
+            title,
+            start: Instant::now(),
+            doc: None,
+            motion: TileMotion::default(),
+            nodes: HashMap::new(),
+            events: VecDeque::new(),
+            closed: false,
+            close_requested: false,
+            repaint: None,
+        }
+    }
+
+    pub fn now(&self) -> f64 {
+        self.start.elapsed().as_secs_f64()
+    }
+
+    fn remember(&mut self) {
+        fn walk(node: &Node, out: &mut HashMap<String, Node>) {
+            out.insert(node.id.clone(), node.clone());
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+        if let Some(doc) = &self.doc {
+            walk(&doc.root, &mut self.nodes);
+        }
+    }
+
+    fn changed(&mut self) {
+        let now = self.now();
+        if let Some(doc) = &self.doc {
+            self.motion.update(doc, now);
+        }
+        self.remember();
+        if let Some(ctx) = &self.repaint {
+            ctx.request_repaint();
+        }
+    }
+
+    pub fn revision(&self) -> i64 {
+        self.doc.as_ref().map_or(0, |d| d.revision)
+    }
+
+    /// Replaces the document. Nodes that stay keep their motion state, so a
+    /// new document animates from the old one.
+    pub fn load(&mut self, text: &str) -> Result<i64, String> {
+        let mut doc = check_document(text)?;
+        // Keep revisions increasing across loads so patches stay ordered.
+        if let Some(old) = &self.doc {
+            if doc.revision <= old.revision {
+                doc.revision = old.revision + 1;
+            }
+        }
+        self.doc = Some(doc);
+        self.changed();
+        Ok(self.revision())
+    }
+
+    /// Applies patch operations. `base_revision` defaults to the current one.
+    pub fn patch(&mut self, operations: &Value, base_revision: Option<i64>) -> Result<i64, String> {
+        let Some(doc) = &mut self.doc else {
+            return Err("the window has no document yet".into());
+        };
+        let ops = match operations {
+            Value::Array(ops) if !ops.is_empty() => ops,
+            _ => return Err("operations must be a non-empty array".into()),
+        };
+        let patch = json!({
+            "document_id": doc.document_id,
+            "base_revision": base_revision.unwrap_or(doc.revision),
+            "transaction_id": format!("mcp-{}", doc.revision + 1),
+            "operations": ops,
+        });
+        let patch = parse_patch(&patch.to_string()).map_err(|e| format!("invalid patch: {e}"))?;
+        doc.apply_patch(&patch)
+            .map_err(|e| format!("patch rejected: {e}"))?;
+        self.changed();
+        Ok(self.revision())
+    }
+
+    /// Applies a user interaction. Returns an event that still needs the
+    /// user's confirmation, if any; other events are queued for agents.
+    pub fn interact(&mut self, node_id: &str, interaction: Interaction) -> Option<Value> {
+        let doc = self.doc.as_mut()?;
+        let revision = doc.revision;
+        let activation = match doc.interact(node_id, interaction) {
+            Ok(a) => a,
+            Err(e) => {
+                self.push_event(
+                    json!({ "kind": "error", "node_id": node_id, "error": e.to_string() }),
+                );
+                return None;
+            }
+        };
+        if self.doc.as_ref().is_some_and(|d| d.revision != revision) {
+            self.changed();
+        }
+        match activation {
+            Activation::Emit {
+                node_id,
+                event,
+                confirm,
+                value,
+            } => {
+                let event = json!({
+                    "kind": "emit",
+                    "node_id": node_id,
+                    "event": event,
+                    "value": value.as_ref().map(to_value),
+                });
+                if confirm {
+                    return Some(event);
+                }
+                self.push_event(event);
+            }
+            Activation::Command { command_id, args } => {
+                self.push_event(json!({
+                    "kind": "command",
+                    "node_id": node_id,
+                    "command_id": command_id,
+                    "args": args.as_ref().map(to_value),
+                }));
+            }
+            _ => {}
+        }
+        None
+    }
+
+    pub fn push_event(&mut self, mut event: Value) {
+        if let Some(obj) = event.as_object_mut() {
+            obj.insert("time".into(), json!((self.now() * 1000.0).round() / 1000.0));
+        }
+        self.events.push_back(event);
+        while self.events.len() > MAX_EVENTS {
+            self.events.pop_front();
+        }
+    }
+}
+
+/// Queues `event` and wakes waiting agents.
+pub fn emit(shared: &Shared, event: Value) {
+    let (lock, cvar) = &**shared;
+    lock.lock().unwrap().push_event(event);
+    cvar.notify_all();
+}

@@ -1,0 +1,377 @@
+//! The system theme for genui windows.
+//!
+//! Sources, first match wins:
+//! 1. `WEAVER_GENUI_THEME=/path/theme.json`: a flat JSON object of role
+//!    colours (`bg`, `surface`, `raised`, `line`, `text`, `text-soft`,
+//!    `accent`, `on-accent`, `ok`, `working`, `attention`, `fault`), plus
+//!    optional `radius-scale`, `border`, `font`, `heading-font`, `mono-font`.
+//!    Dyehouse's resolved JSON can be reduced to this.
+//! 2. Noctalia (`~/.config/noctalia/config.toml`): the active palette under
+//!    `[theme]`, `[shell] font_family` and `corner_radius_scale`, the panel
+//!    border width, `[shell.animation] enabled`, and the font the desktop
+//!    widgets use most for headings.
+//! 3. A neutral dark fallback.
+//!
+//! Windows poll the source files and restyle live when they change.
+
+use eframe::egui::Color32;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Theme {
+    /// Where it came from, for the window's tooltip and logs.
+    pub name: String,
+    pub bg: Color32,
+    pub inset: Color32,
+    pub raised: Color32,
+    pub line: Color32,
+    pub text: Color32,
+    pub soft: Color32,
+    pub accent: Color32,
+    pub on_accent: Color32,
+    pub ok: Color32,
+    pub working: Color32,
+    pub attention: Color32,
+    pub fault: Color32,
+    /// Multiplies every corner radius (0 = square).
+    pub radius: f32,
+    /// Border width for controls and insets.
+    pub border: f32,
+    /// Motion on (false when the desktop turned animation off).
+    pub motion: bool,
+    pub font: Option<PathBuf>,
+    pub heading_font: Option<PathBuf>,
+    pub mono_font: Option<PathBuf>,
+    /// Files whose change triggers a reload, with their mtimes.
+    pub sources: Vec<(PathBuf, Option<SystemTime>)>,
+}
+
+fn rgb(r: u8, g: u8, b: u8) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Theme {
+            name: "fallback".into(),
+            bg: rgb(0x1b, 0x1e, 0x25),
+            inset: rgb(0x14, 0x16, 0x1b),
+            raised: rgb(0x2a, 0x2e, 0x38),
+            line: rgb(0x3d, 0x42, 0x4f),
+            text: rgb(0xe6, 0xe8, 0xee),
+            soft: rgb(0x9a, 0xa0, 0xad),
+            accent: rgb(0x6d, 0x8c, 0xff),
+            on_accent: Color32::WHITE,
+            ok: rgb(0x46, 0xc9, 0x8b),
+            working: rgb(0x6d, 0x8c, 0xff),
+            attention: rgb(0xf0, 0xa5, 0x4a),
+            fault: rgb(0xff, 0x6b, 0x6b),
+            radius: 1.0,
+            border: 1.0,
+            motion: true,
+            font: None,
+            heading_font: None,
+            mono_font: None,
+            sources: Vec::new(),
+        }
+    }
+}
+
+/// `#rrggbb` (or `#rrggbbaa`, alpha ignored).
+pub fn hex(s: &str) -> Option<Color32> {
+    let s = s.trim().strip_prefix('#')?;
+    if s.len() != 6 && s.len() != 8 {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(s.get(i..i + 2)?, 16).ok();
+    Some(rgb(byte(0)?, byte(2)?, byte(4)?))
+}
+
+fn mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// The file `fc-match` picks for a font family, if it is installed under
+/// that family name (not a fallback).
+pub fn font_file(family: &str) -> Option<PathBuf> {
+    let out = std::process::Command::new("fc-match")
+        .args(["-f", "%{family}\n%{file}", family])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines();
+    let families = lines.next()?.to_lowercase();
+    let file = lines.next()?;
+    let wanted = family.to_lowercase();
+    if !families.split(',').any(|f| f.trim() == wanted) {
+        return None;
+    }
+    let path = PathBuf::from(file);
+    let ext = path.extension()?.to_str()?.to_lowercase();
+    (ext == "ttf" || ext == "otf").then_some(path)
+}
+
+fn config_home() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+}
+
+impl Theme {
+    /// Loads the system theme (see the module docs).
+    pub fn load() -> Theme {
+        if let Some(path) = std::env::var_os("WEAVER_GENUI_THEME").map(PathBuf::from) {
+            if let Some(theme) = Theme::from_json_file(&path) {
+                return theme;
+            }
+        }
+        let noctalia = config_home().join("noctalia");
+        if let Some(theme) = Theme::from_noctalia(&noctalia) {
+            return theme;
+        }
+        Theme {
+            sources: vec![(
+                noctalia.join("config.toml"),
+                mtime(&noctalia.join("config.toml")),
+            )],
+            ..Theme::default()
+        }
+    }
+
+    /// Whether a source file changed since this theme was loaded.
+    pub fn stale(&self) -> bool {
+        self.sources.iter().any(|(path, when)| mtime(path) != *when)
+    }
+
+    fn from_json_file(path: &Path) -> Option<Theme> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let v: Value = serde_json::from_str(&text).ok()?;
+        let c = |k: &str| v.get(k).and_then(Value::as_str).and_then(hex);
+        let d = Theme::default();
+        let font = |k: &str| v.get(k).and_then(Value::as_str).and_then(font_file);
+        Some(Theme {
+            name: format!("theme file {}", path.display()),
+            bg: c("surface").or(c("bg")).unwrap_or(d.bg),
+            inset: c("bg").unwrap_or(d.inset),
+            raised: c("raised").unwrap_or(d.raised),
+            line: c("line").unwrap_or(d.line),
+            text: c("text").unwrap_or(d.text),
+            soft: c("text-soft").unwrap_or(d.soft),
+            accent: c("accent").unwrap_or(d.accent),
+            on_accent: c("on-accent").unwrap_or(d.on_accent),
+            ok: c("ok").unwrap_or(d.ok),
+            working: c("working").or(c("accent")).unwrap_or(d.working),
+            attention: c("attention").unwrap_or(d.attention),
+            fault: c("fault").unwrap_or(d.fault),
+            radius: v
+                .get("radius-scale")
+                .and_then(Value::as_f64)
+                .map_or(1.0, |r| r.clamp(0.0, 4.0) as f32),
+            border: v
+                .get("border")
+                .and_then(Value::as_f64)
+                .map_or(1.0, |b| b.clamp(0.0, 4.0) as f32),
+            motion: v.get("motion").and_then(Value::as_bool).unwrap_or(true),
+            font: font("font"),
+            heading_font: font("heading-font"),
+            mono_font: font("mono-font"),
+            sources: vec![(path.to_path_buf(), mtime(path))],
+        })
+    }
+
+    fn from_noctalia(dir: &Path) -> Option<Theme> {
+        let config_path = dir.join("config.toml");
+        let config: toml::Table =
+            toml::from_str(&std::fs::read_to_string(&config_path).ok()?).ok()?;
+        let get = |path: &[&str]| -> Option<&toml::Value> {
+            let mut v = config.get(path[0])?;
+            for key in &path[1..] {
+                v = v.get(key)?;
+            }
+            Some(v)
+        };
+        let s = |path: &[&str]| get(path).and_then(|v| v.as_str()).map(str::to_string);
+        let f = |path: &[&str]| {
+            get(path).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+        };
+        let palette_name = s(&["theme", "custom_palette"])?;
+        let mode = s(&["theme", "mode"]).unwrap_or_else(|| "dark".into());
+        let palette_path = dir.join("palettes").join(format!("{palette_name}.json"));
+        let palette: Value =
+            serde_json::from_str(&std::fs::read_to_string(&palette_path).ok()?).ok()?;
+        let p = palette.get(&mode).or_else(|| palette.get("dark"))?;
+        let c = |k: &str| p.get(k).and_then(Value::as_str).and_then(hex);
+        let term = |group: &str, k: &str| {
+            p.get("terminal")
+                .and_then(|t| t.get(group))
+                .and_then(|g| g.get(k))
+                .and_then(Value::as_str)
+                .and_then(hex)
+        };
+        let term_top = |k: &str| {
+            p.get("terminal")
+                .and_then(|t| t.get(k))
+                .and_then(Value::as_str)
+                .and_then(hex)
+        };
+        let d = Theme::default();
+
+        // Headings use the font the desktop widgets use most (Glowgrid:
+        // Silkscreen); body text uses the shell font.
+        let body_family = s(&["shell", "font_family"]);
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        if let Some(widgets) = get(&["desktop_widgets", "widget"]).and_then(|w| w.as_table()) {
+            for widget in widgets.values() {
+                if let Some(fam) = widget
+                    .get("settings")
+                    .and_then(|s| s.get("font_family"))
+                    .and_then(|f| f.as_str())
+                {
+                    *counts.entry(fam.to_string()).or_default() += 1;
+                }
+            }
+        }
+        let heading_family = counts
+            .into_iter()
+            .filter(|(fam, _)| Some(fam) != body_family.as_ref())
+            .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .map(|(fam, _)| fam);
+
+        Some(Theme {
+            name: format!("noctalia {palette_name} ({mode})"),
+            bg: c("mSurface").unwrap_or(d.bg),
+            inset: term_top("background").unwrap_or(d.inset),
+            raised: c("mSurfaceVariant").unwrap_or(d.raised),
+            line: c("mOutline").unwrap_or(d.line),
+            text: c("mOnSurface").unwrap_or(d.text),
+            soft: c("mOnSurfaceVariant").unwrap_or(d.soft),
+            accent: c("mPrimary").unwrap_or(d.accent),
+            on_accent: c("mOnPrimary").unwrap_or(d.on_accent),
+            ok: term("normal", "green").unwrap_or(d.ok),
+            working: c("mSecondary").unwrap_or(d.working),
+            attention: term("normal", "yellow")
+                .or(c("mOnHover"))
+                .unwrap_or(d.attention),
+            fault: c("mError").unwrap_or(d.fault),
+            radius: f(&["shell", "corner_radius_scale"]).map_or(1.0, |r| r.clamp(0.0, 4.0) as f32),
+            border: f(&["shell", "panel", "border_width"])
+                .map_or(1.0, |b| b.clamp(1.0, 4.0) as f32),
+            motion: get(&["shell", "animation", "enabled"])
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+            font: body_family.as_deref().and_then(font_file),
+            heading_font: heading_family.as_deref().and_then(font_file),
+            mono_font: None,
+            sources: vec![
+                (config_path.clone(), mtime(&config_path)),
+                (palette_path.clone(), mtime(&palette_path)),
+            ],
+        })
+    }
+
+    /// egui font definitions: body font first in Proportional, the heading
+    /// font as the `heading` family; egui's own fonts stay as fallbacks
+    /// (they carry the symbols the renderer draws).
+    pub fn fonts(&self) -> eframe::egui::FontDefinitions {
+        use eframe::egui::{FontData, FontDefinitions, FontFamily};
+        let mut defs = FontDefinitions::default();
+        let add =
+            |name: &str, path: &Option<PathBuf>, family: FontFamily, defs: &mut FontDefinitions| {
+                if let Some(bytes) = path.as_ref().and_then(|p| std::fs::read(p).ok()) {
+                    defs.font_data
+                        .insert(name.into(), FontData::from_owned(bytes));
+                    defs.families
+                        .entry(family)
+                        .or_default()
+                        .insert(0, name.into());
+                    true
+                } else {
+                    false
+                }
+            };
+        add(
+            "theme-body",
+            &self.font,
+            FontFamily::Proportional,
+            &mut defs,
+        );
+        add(
+            "theme-mono",
+            &self.mono_font,
+            FontFamily::Monospace,
+            &mut defs,
+        );
+        let proportional = defs
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        let heading = FontFamily::Name("heading".into());
+        defs.families.insert(heading.clone(), proportional);
+        add("theme-heading", &self.heading_font, heading, &mut defs);
+        defs
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_colours_parse() {
+        assert_eq!(hex("#ff8a2a"), Some(rgb(0xff, 0x8a, 0x2a)));
+        assert_eq!(hex("#ff8a2aff"), Some(rgb(0xff, 0x8a, 0x2a)));
+        assert_eq!(hex("ff8a2a"), None);
+        assert_eq!(hex("#ff8a2"), None);
+        assert_eq!(hex("#gg8a2a"), None);
+    }
+
+    #[test]
+    fn noctalia_config_maps_to_roles() {
+        let dir = std::env::temp_dir().join(format!("genui-theme-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("palettes")).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            "[shell]\ncorner_radius_scale = 0.0\nfont_family = \"No Such Font Family\"\n[shell.panel]\nborder_width = 2.0\n[shell.animation]\nenabled = false\n[theme]\ncustom_palette = \"p\"\nmode = \"dark\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("palettes/p.json"),
+            r##"{"dark":{"mPrimary":"#ff8a2a","mSurface":"#170d24","mOnSurface":"#e9def0","mError":"#ff5f5f",
+               "terminal":{"background":"#0b0714","normal":{"green":"#7cf36b","yellow":"#ffd36b"}}}}"##,
+        )
+        .unwrap();
+        let t = Theme::from_noctalia(&dir).unwrap();
+        assert_eq!(t.accent, rgb(0xff, 0x8a, 0x2a));
+        assert_eq!(t.bg, rgb(0x17, 0x0d, 0x24));
+        assert_eq!(t.inset, rgb(0x0b, 0x07, 0x14));
+        assert_eq!(t.ok, rgb(0x7c, 0xf3, 0x6b));
+        assert_eq!(t.radius, 0.0);
+        assert_eq!(t.border, 2.0);
+        assert!(!t.motion);
+        assert!(
+            t.font.is_none(),
+            "an uninstalled family must not fall back silently"
+        );
+        assert!(!t.stale());
+        std::fs::write(
+            dir.join("palettes/p.json"),
+            r##"{"dark":{"mPrimary":"#000000"}}"##,
+        )
+        .unwrap();
+        // mtime granularity can hide a same-second rewrite; force a change.
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(dir.join("palettes/p.json"))
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert!(t.stale());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
