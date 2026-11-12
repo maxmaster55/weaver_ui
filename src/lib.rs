@@ -61,6 +61,8 @@ mod interact;
 mod json;
 #[cfg(feature = "layout")]
 pub mod layout;
+#[cfg(feature = "motion")]
+pub mod motion;
 mod node;
 mod patch;
 #[cfg(feature = "svg")]

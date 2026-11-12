@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use weave_core::{Animated, Easing, MotionToken, SpringConfig, Tween, TweenConfig};
 use weaver_layout::AnimatedLayout;
+use weaver_motion::{Animated, Easing, MotionToken, SpringConfig, Tween, TweenConfig};
 
 use super::{static_views, FocusRing, SvgRenderer, View};
 use crate::layout::Rect;

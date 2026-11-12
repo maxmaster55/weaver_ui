@@ -15,14 +15,23 @@ default = []
 layout = ["dep:weaver-layout"]
 # A built-in SVG renderer using weaver-layout, weaver-charts and weaver-icons.
 svg = ["layout", "dep:weaver-charts", "dep:weaver-icons"]
-# Spring animation (Weave motion engine) for the renderer's `Scene`.
-motion = ["dep:weave-core", "weaver-layout?/motion", "weaver-charts?/motion"]
+# Spring animation (weaver-motion): the renderer's `Scene`, and `motion::TileMotion`
+# for hosts that draw documents themselves.
+motion = [
+    "dep:weaver-motion",
+    "dep:weave-scene",
+    "dep:weave-geometry",
+    "weaver-layout?/motion",
+    "weaver-charts?/motion",
+]
 
 [dependencies]
 weaver-layout = { git = "https://github.com/maxmaster55/weaver-layout", optional = true }
 weaver-charts = { git = "https://github.com/maxmaster55/weaver-charts", optional = true }
 weaver-icons = { git = "https://github.com/maxmaster55/weaver-icons", optional = true }
-weave-core = { git = "https://github.com/maxmaster55/weave-motion", optional = true }
+weaver-motion = { git = "https://github.com/maxmaster55/weave-motion", optional = true }
+weave-scene = { git = "https://github.com/maxmaster55/weave-motion", optional = true }
+weave-geometry = { git = "https://github.com/maxmaster55/weave-motion", optional = true }
 
 [package.metadata.docs.rs]
 all-features = true
