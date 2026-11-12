@@ -140,6 +140,20 @@ pub enum Activation {
         /// Optional arguments.
         args: Option<Json>,
     },
+    /// Deliver `event` from `node_id` back to the agent (agent tiles, see
+    /// [`Document::interact`]). When `confirm` is true the host asks the
+    /// user first and drops the event if they decline. `value` carries the
+    /// new state for value events (a toggle's `change` carries the bool).
+    Emit {
+        /// The node the event came from.
+        node_id: String,
+        /// The event name the action declared.
+        event: String,
+        /// Whether the host must ask the user before delivering it.
+        confirm: bool,
+        /// The new value, for value events.
+        value: Option<Json>,
+    },
 }
 
 impl Document {

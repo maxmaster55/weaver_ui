@@ -86,6 +86,82 @@ pub enum Op {
         /// The new subtree.
         node: Node,
     },
+    /// Insert a node next to a sibling, addressed by id rather than index.
+    InsertNode {
+        /// The parent node.
+        parent_id: String,
+        /// The new subtree.
+        node: Node,
+        /// Where among the parent's children.
+        position: Position,
+    },
+    /// Move a node (with its subtree) under a parent. A node cannot move
+    /// into its own subtree, and the root cannot move.
+    MoveNode {
+        /// The node to move.
+        node_id: String,
+        /// The new parent.
+        parent_id: String,
+        /// Where among the new parent's children.
+        position: Position,
+    },
+}
+
+/// Where [`Op::InsertNode`] and [`Op::MoveNode`] put a node among its
+/// siblings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Position {
+    /// After the last child.
+    #[default]
+    End,
+    /// Just before the sibling with this id.
+    Before(String),
+    /// Just after the sibling with this id.
+    After(String),
+}
+
+impl Position {
+    /// The index to insert at among `parent`'s children.
+    fn index_in(&self, parent: &Node) -> Result<usize> {
+        let find = |id: &str| {
+            parent
+                .children
+                .iter()
+                .position(|c| c.id == id)
+                .ok_or_else(|| Error::BadPatch(format!("{id:?} is not a child of {:?}", parent.id)))
+        };
+        match self {
+            Position::End => Ok(parent.children.len()),
+            Position::Before(id) => find(id),
+            Position::After(id) => find(id).map(|i| i + 1),
+        }
+    }
+
+    fn parse(value: &Json, op: &str) -> Result<Position> {
+        let sibling = |key: &str| -> Result<Option<String>> {
+            match value.get(key) {
+                None | Some(Json::Null) => Ok(None),
+                Some(Json::Str(id)) => Ok(Some(id.clone())),
+                Some(_) => Err(Error::BadPatch(format!("{op}: {key:?} must be a string"))),
+            }
+        };
+        match (sibling("before")?, sibling("after")?) {
+            (Some(_), Some(_)) => Err(Error::BadPatch(format!(
+                "{op}: give \"before\" or \"after\", not both"
+            ))),
+            (Some(id), None) => Ok(Position::Before(id)),
+            (None, Some(id)) => Ok(Position::After(id)),
+            (None, None) => Ok(Position::End),
+        }
+    }
+
+    fn write(&self, json: Json) -> Json {
+        match self {
+            Position::End => json,
+            Position::Before(id) => json.with("before", id),
+            Position::After(id) => json.with("after", id),
+        }
+    }
 }
 
 fn missing_node(id: &str) -> Error {
@@ -159,6 +235,44 @@ impl Op {
                 *slot = node.clone();
                 Ok(())
             }
+            Op::InsertNode {
+                parent_id,
+                node,
+                position,
+            } => {
+                let parent = root
+                    .find_mut(parent_id)
+                    .ok_or_else(|| missing_node(parent_id))?;
+                let index = position.index_in(parent)?;
+                parent.children.insert(index, node.clone());
+                Ok(())
+            }
+            Op::MoveNode {
+                node_id,
+                parent_id,
+                position,
+            } => {
+                if root.id == *node_id {
+                    return Err(Error::BadPatch("the root node cannot move".into()));
+                }
+                let moving = root.find(node_id).ok_or_else(|| missing_node(node_id))?;
+                if moving.find(parent_id).is_some() {
+                    return Err(Error::BadPatch(format!(
+                        "cannot move {node_id:?} into its own subtree"
+                    )));
+                }
+                if root.find(parent_id).is_none() {
+                    return Err(missing_node(parent_id));
+                }
+                let moving = moving.clone();
+                remove_descendant(root, node_id);
+                let parent = root
+                    .find_mut(parent_id)
+                    .ok_or_else(|| missing_node(parent_id))?;
+                let index = position.index_in(parent)?;
+                parent.children.insert(index, moving);
+                Ok(())
+            }
         }
     }
 
@@ -197,6 +311,26 @@ impl Op {
                 .with("op", "replace_node")
                 .with("node_id", node_id)
                 .with("node", node.to_json()),
+            Op::InsertNode {
+                parent_id,
+                node,
+                position,
+            } => position.write(
+                Json::object()
+                    .with("op", "insert_node")
+                    .with("parent_id", parent_id)
+                    .with("node", node.to_json()),
+            ),
+            Op::MoveNode {
+                node_id,
+                parent_id,
+                position,
+            } => position.write(
+                Json::object()
+                    .with("op", "move_node")
+                    .with("node_id", node_id)
+                    .with("parent_id", parent_id),
+            ),
         }
     }
 }
@@ -415,6 +549,16 @@ fn parse_op(value: &Json) -> Result<Op> {
             node_id: str_field(value, kind, "node_id")?,
             node: parse_node(field(value, kind, "node")?, 1)?,
         },
+        "insert_node" => Op::InsertNode {
+            parent_id: str_field(value, kind, "parent_id")?,
+            node: parse_node(field(value, kind, "node")?, 1)?,
+            position: Position::parse(value, kind)?,
+        },
+        "move_node" => Op::MoveNode {
+            node_id: str_field(value, kind, "node_id")?,
+            parent_id: str_field(value, kind, "parent_id")?,
+            position: Position::parse(value, kind)?,
+        },
         other => return Err(Error::BadPatch(format!("unknown operation {other:?}"))),
     })
 }
@@ -423,7 +567,8 @@ fn parse_op(value: &Json) -> Result<Op> {
 ///
 /// `/props/title` sets the `title` prop. `/props/a/b` sets `a.b`, creating
 /// intermediate objects. `/props`, `/bind` and `/actions` replace the whole
-/// section; `null` clears `/bind` and `/actions`. A path that does not start with a known section is
+/// section; `null` clears `/bind` and `/actions`. `/emphasis` sets the
+/// node's emphasis (`null` resets it to normal). A path that does not start with a known section is
 /// read as a path inside `props`.
 pub fn set_node_property(node: &mut Node, path: &str, value: Json) -> Result<()> {
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
@@ -451,6 +596,15 @@ pub fn set_node_property(node: &mut Node, path: &str, value: Json) -> Result<()>
                     "\"bind\" is not an object, so it has no nested properties".into(),
                 )),
             }
+        }
+        "emphasis" if segments.len() == 1 => {
+            node.emphasis = match &value {
+                Json::Null => crate::Emphasis::Normal,
+                v => v.as_str().and_then(crate::Emphasis::parse).ok_or_else(|| {
+                    Error::BadPatch("emphasis must be \"low\", \"normal\" or \"high\"".into())
+                })?,
+            };
+            Ok(())
         }
         "actions" => {
             if segments.len() == 1 {

@@ -2,6 +2,38 @@
 
 use crate::Json;
 
+/// How strongly a node asks for attention. Generators choose intent; the
+/// renderer chooses colour, weight and motion.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Emphasis {
+    /// Recedes: secondary detail.
+    Low,
+    /// The default.
+    #[default]
+    Normal,
+    /// Draws the eye: the thing the user should look at now.
+    High,
+}
+
+impl Emphasis {
+    /// Every emphasis, lowest first.
+    pub const ALL: [Emphasis; 3] = [Emphasis::Low, Emphasis::Normal, Emphasis::High];
+
+    /// The name a document uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Emphasis::Low => "low",
+            Emphasis::Normal => "normal",
+            Emphasis::High => "high",
+        }
+    }
+
+    /// The emphasis with this document name.
+    pub fn parse(name: &str) -> Option<Emphasis> {
+        Emphasis::ALL.into_iter().find(|e| e.as_str() == name)
+    }
+}
+
 /// One node of a document tree.
 ///
 /// A node has a stable `id` that survives patches, a component `type_id`
@@ -36,6 +68,8 @@ pub struct Node {
     pub bind: Option<Json>,
     /// Explicit event descriptors (see [`Action`](crate::Action)).
     pub actions: Option<Json>,
+    /// How strongly the node asks for attention (`"emphasis"`).
+    pub emphasis: Emphasis,
 }
 
 impl Node {
@@ -48,7 +82,14 @@ impl Node {
             children: Vec::new(),
             bind: None,
             actions: None,
+            emphasis: Emphasis::Normal,
         }
+    }
+
+    /// Set how strongly the node asks for attention.
+    pub fn emphasis(mut self, emphasis: Emphasis) -> Self {
+        self.emphasis = emphasis;
+        self
     }
 
     /// Set a literal prop.
@@ -156,6 +197,9 @@ impl Node {
         }
         if let Some(actions) = &self.actions {
             fields.push(("actions".into(), actions.clone()));
+        }
+        if self.emphasis != Emphasis::Normal {
+            fields.push(("emphasis".into(), Json::Str(self.emphasis.as_str().into())));
         }
         Json::Obj(fields)
     }

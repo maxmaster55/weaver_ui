@@ -41,15 +41,19 @@ pub(crate) fn node<'a>(
         }
     }
     let kind = spec.component_kind();
-    spacing(node)?;
-    bounds(node)?;
-    actions(node, kind)?;
-    literal_values(node, kind)?;
-    if kind == Kind::Input {
-        crate::input::validate(node).map_err(|e| invalid(node, e))?;
-    }
-    if kind == Kind::Table {
-        crate::table::validate(node).map_err(|e| invalid(node, e))?;
+    if let Some(tile) = spec.tile_spec() {
+        crate::tiles::validate(node, tile).map_err(|e| invalid(node, e))?;
+    } else {
+        spacing(node)?;
+        bounds(node)?;
+        actions(node, kind)?;
+        literal_values(node, kind)?;
+        if kind == Kind::Input {
+            crate::input::validate(node).map_err(|e| invalid(node, e))?;
+        }
+        if kind == Kind::Table {
+            crate::table::validate(node).map_err(|e| invalid(node, e))?;
+        }
     }
 
     if !spec.children_allowed() && !node.children.is_empty() {

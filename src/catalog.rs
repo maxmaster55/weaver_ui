@@ -21,6 +21,8 @@
 use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
+use crate::tiles::TileSpec;
+
 /// What a component *is*, independent of its type name.
 ///
 /// Validation and local interaction depend on the kind, so a custom
@@ -66,6 +68,20 @@ pub enum Kind {
     Table,
     Input,
     Dialog,
+    /// Long text with light Markdown formatting (agent tiles).
+    Markdown,
+    /// A unified diff (agent tiles).
+    Diff,
+    /// Label and value pairs (agent tiles).
+    KeyValue,
+    /// The last lines of a log (agent tiles).
+    Log,
+    /// Items with a done mark (agent tiles).
+    Checklist,
+    /// A plan of steps, each with a state (agent tiles).
+    Steps,
+    /// A request for the user's approval (agent tiles).
+    Approval,
     /// A component with no built-in behaviour.
     Unknown,
 }
@@ -99,6 +115,7 @@ impl Kind {
                 | Kind::Slider
                 | Kind::Table
                 | Kind::Input
+                | Kind::Approval
         )
     }
 }
@@ -111,6 +128,7 @@ pub struct Component {
     children_allowed: bool,
     required_props: Vec<Cow<'static, str>>,
     legacy: bool,
+    tile: Option<&'static TileSpec>,
 }
 
 impl Component {
@@ -122,6 +140,7 @@ impl Component {
             children_allowed: true,
             required_props: Vec::new(),
             legacy: false,
+            tile: None,
         }
     }
 
@@ -156,6 +175,35 @@ impl Component {
     pub fn legacy(mut self) -> Self {
         self.legacy = true;
         self
+    }
+
+    /// A strictly typed agent-tile component (see [`crate::tiles`]): its
+    /// props are closed and type-checked, and its actions may only `emit`.
+    pub fn tile(spec: &'static TileSpec) -> Self {
+        let base = if spec.children_allowed {
+            Component::container(spec.type_id)
+        } else {
+            Component::leaf(spec.type_id)
+        };
+        Component {
+            tile: Some(spec),
+            ..base
+                .kind(spec.kind)
+                .requires(spec.fields.iter().filter(|f| f.required).map(|f| f.name))
+        }
+    }
+
+    /// The agent-tile schema, when the component is one.
+    pub fn tile_spec(&self) -> Option<&'static TileSpec> {
+        self.tile
+    }
+
+    /// The interaction events an action on this component may listen for.
+    pub fn events(&self) -> &'static [&'static str] {
+        match self.tile {
+            Some(spec) => spec.events,
+            None => &["press"],
+        }
     }
 
     /// Whether the type is a legacy alias (see [`Component::legacy`]).
@@ -334,6 +382,15 @@ impl Catalog {
     /// The built-in components with desktop-sized limits.
     pub fn desktop() -> Self {
         Catalog::standard().with_limits(Limits::DESKTOP)
+    }
+
+    /// The agent-tile components ([`crate::tiles::TILES`]) with compact
+    /// limits: a closed, strictly typed set for windows an agent drives.
+    pub fn tiles() -> Self {
+        Catalog {
+            components: crate::tiles::TILES.iter().map(Component::tile).collect(),
+            limits: Limits::COMPACT,
+        }
     }
 
     /// Register a component. A component with the same type id is replaced.

@@ -150,6 +150,13 @@ fn diff_fields(from: &Node, to: &Node, ops: &mut Vec<Op>) {
             to.actions.clone().unwrap_or(Json::Null),
         );
     }
+    if from.emphasis != to.emphasis {
+        set(
+            ops,
+            "/emphasis".into(),
+            Json::Str(to.emphasis.as_str().into()),
+        );
+    }
 }
 
 /// The props that changed, when setting them one by one yields exactly

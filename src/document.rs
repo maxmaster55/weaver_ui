@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::json::{parse_json, write_json};
-use crate::{Catalog, Error, Json, Kind, Node, Patch, Result};
+use crate::{Catalog, Emphasis, Error, Json, Kind, Node, Patch, Result};
 
 /// How deep the *reader* will nest before it gives up.
 ///
@@ -39,7 +39,43 @@ pub struct Document {
     pub revision: i64,
     /// The root of the tree.
     pub root: Node,
+    /// The motion character the document asks for (`"motion"`).
+    pub motion: Motion,
     catalog: Arc<Catalog>,
+}
+
+/// The motion character a document asks for. Generators choose intent,
+/// never durations or curves; the renderer maps it to its motion system and
+/// honours reduced-motion settings regardless.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Motion {
+    /// The renderer's normal motion. The default.
+    #[default]
+    Standard,
+    /// Livelier motion, for celebratory or attention-worthy content.
+    Expressive,
+    /// Minimal motion, for content that updates often or sits in
+    /// peripheral view.
+    Calm,
+}
+
+impl Motion {
+    /// Every motion character.
+    pub const ALL: [Motion; 3] = [Motion::Standard, Motion::Expressive, Motion::Calm];
+
+    /// The name a document uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Motion::Standard => "standard",
+            Motion::Expressive => "expressive",
+            Motion::Calm => "calm",
+        }
+    }
+
+    /// The motion character with this document name.
+    pub fn parse(name: &str) -> Option<Motion> {
+        Motion::ALL.into_iter().find(|m| m.as_str() == name)
+    }
 }
 
 impl Document {
@@ -51,6 +87,7 @@ impl Document {
             document_id: document_id.into(),
             revision: 1,
             root,
+            motion: Motion::Standard,
             catalog: Catalog::shared_standard(),
         }
     }
@@ -98,12 +135,16 @@ impl Document {
 
     /// Compact JSON for storing or sending the document.
     pub fn to_json(&self) -> String {
-        let value = Json::Obj(vec![
+        let mut fields = vec![
             ("version".into(), Json::Str(self.version.clone())),
             ("document_id".into(), Json::Str(self.document_id.clone())),
             ("revision".into(), Json::Num(self.revision as f64)),
-            ("root".into(), self.root.to_json()),
-        ]);
+        ];
+        if self.motion != Motion::Standard {
+            fields.push(("motion".into(), Json::Str(self.motion.as_str().into())));
+        }
+        fields.push(("root".into(), self.root.to_json()));
+        let value = Json::Obj(fields);
         let mut out = String::new();
         write_json(&value, &mut out);
         out
@@ -193,6 +234,7 @@ impl PartialEq for Document {
             && self.document_id == other.document_id
             && self.revision == other.revision
             && self.root == other.root
+            && self.motion == other.motion
     }
 }
 
@@ -239,6 +281,12 @@ pub fn parse_document(json: &str) -> Result<Document> {
         .get("revision")
         .and_then(Json::as_i64)
         .ok_or(Error::Missing("revision"))?;
+    let motion = match value.get("motion") {
+        None | Some(Json::Null) => Motion::Standard,
+        Some(m) => m.as_str().and_then(Motion::parse).ok_or_else(|| {
+            Error::Json("\"motion\" must be \"standard\", \"expressive\" or \"calm\"".into())
+        })?,
+    };
     let root = value.get("root").ok_or(Error::Missing("root"))?;
     let root = parse_node(root, 1)?;
     Ok(Document {
@@ -246,6 +294,7 @@ pub fn parse_document(json: &str) -> Result<Document> {
         document_id,
         revision,
         root,
+        motion,
         catalog: Catalog::shared_standard(),
     })
 }
@@ -305,6 +354,14 @@ pub(crate) fn parse_node(value: &Json, depth: usize) -> Result<Node> {
             )));
         }
     };
+    let emphasis = match value.get("emphasis") {
+        None | Some(Json::Null) => Emphasis::Normal,
+        Some(e) => e.as_str().and_then(Emphasis::parse).ok_or_else(|| {
+            Error::Json(format!(
+                "node {id:?}: \"emphasis\" must be \"low\", \"normal\" or \"high\""
+            ))
+        })?,
+    };
     Ok(Node {
         id,
         type_id,
@@ -312,5 +369,6 @@ pub(crate) fn parse_node(value: &Json, depth: usize) -> Result<Node> {
         children,
         bind,
         actions,
+        emphasis,
     })
 }

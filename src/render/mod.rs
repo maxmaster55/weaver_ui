@@ -1437,7 +1437,18 @@ fn paint_node(
                 );
             }
         }
-        Kind::PinControl | Kind::Unknown | Kind::Dialog => {}
+        // Agent-tile kinds are drawn by tile hosts (tools/genui-mcp), not
+        // by the SVG renderer.
+        Kind::PinControl
+        | Kind::Unknown
+        | Kind::Dialog
+        | Kind::Markdown
+        | Kind::Diff
+        | Kind::KeyValue
+        | Kind::Log
+        | Kind::Checklist
+        | Kind::Steps
+        | Kind::Approval => {}
     }
     if let Some(d) = drawing {
         d.close(svg, &prefix, &id, outline_radius(kind, r, t), r, t);

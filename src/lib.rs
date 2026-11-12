@@ -70,17 +70,18 @@ pub mod schema;
 mod signals;
 pub mod stream;
 pub mod table;
+pub mod tiles;
 mod validate;
 
 pub use catalog::{kind_of, Catalog, Component, Kind, Limits};
-pub use document::{document_json, parse_document, Document};
+pub use document::{document_json, parse_document, Document, Motion};
 pub use error::{Error, Result};
 pub use focus::{Focus, Key};
 pub use history::{History, DEFAULT_HISTORY_LIMIT};
 pub use interact::{Action, Activation, HitRegion};
 pub use json::{parse_json, Json};
-pub use node::{has_binding, Node};
-pub use patch::{parse_patch, set_node_property, Op, Patch};
+pub use node::{has_binding, Emphasis, Node};
+pub use patch::{parse_patch, set_node_property, Op, Patch, Position};
 pub use signals::{
     collect_subscriptions, format_number, resolve_signal, DataQuality, ReactiveState,
     SignalHistory, SignalRegistry, SignalType, SignalValue, Signals, MAX_HISTORY_SAMPLES,
@@ -92,8 +93,8 @@ pub use validate::MAX_LITERAL_SERIES;
 /// Everything you need in one import: `use weaver_genui::prelude::*;`.
 pub mod prelude {
     pub use crate::{
-        Action, Activation, Catalog, Component, DataQuality, Document, Error, Focus, History, Json,
-        Key, Kind, Limits, Node, Patch, SignalValue, Signals,
+        Action, Activation, Catalog, Component, DataQuality, Document, Emphasis, Error, Focus,
+        History, Json, Key, Kind, Limits, Motion, Node, Patch, SignalValue, Signals,
     };
 }
 

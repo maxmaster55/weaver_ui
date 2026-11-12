@@ -141,6 +141,13 @@ pub fn describe(kind: Kind) -> &'static str {
         Kind::Table => "rows of data under column headers; the user can sort by a column",
         Kind::Input => "a one-line text field; Enter runs its press action with args.value",
         Kind::Dialog => "a modal window over the page, hidden until a button opens it",
+        Kind::Markdown => "long text with light Markdown formatting",
+        Kind::Diff => "a unified diff",
+        Kind::KeyValue => "label and value pairs",
+        Kind::Log => "the last lines of a log",
+        Kind::Checklist => "items with a done mark",
+        Kind::Steps => "a plan of steps, each with a state",
+        Kind::Approval => "a request for the user's approval",
         Kind::Unknown => "a custom component",
     }
 }
