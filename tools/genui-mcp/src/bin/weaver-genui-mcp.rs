@@ -3,7 +3,9 @@
 //! the user clicked. Each window is a `weaver-genui-view` process started
 //! next to this binary; windows outlive the MCP session.
 
-use genui_mcp::{prepare_document, request, socket_dir, socket_path, valid_window_id};
+use genui_mcp::{
+    ensure_socket_dir, prepare_document, request, socket_dir, socket_path, valid_window_id,
+};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::os::unix::process::CommandExt;
@@ -14,7 +16,7 @@ use weaver_genui::tiles::catalog_json;
 const PROTOCOL: &str = "2025-06-18";
 const SUPPORTED: [&str; 4] = ["2025-06-18", "2025-03-26", "2024-11-05", "2025-11-25"];
 
-const GUIDE: &str = r#"weaver-genui windows show a declarative UI document (desktop profile) in a native window on the user's desktop. Use them to show what you are doing: the task, a steps list, progress, the files you touch, commands you run, and approvals you need. Keep one window per task and update it with patches as you work; do not reopen it for every change.
+const GUIDE: &str = r#"weaver-genui windows show a declarative UI document (agent-tile catalog) in a native window on the user's desktop. Use them to show what you are doing: the task, a steps list, progress, the files you touch, commands you run, and approvals you need. Keep one window per task and update it with patches as you work; do not reopen it for every change.
 
 Document: {"root": NODE} (version/profile/revision/document_id are filled in for you).
 NODE: {"id": "unique-id", "type": TYPE, "props": {...}, "children": [NODE...]?, "actions": [...]?, "emphasis": "low"|"normal"|"high"?}
@@ -28,7 +30,7 @@ Leaf types and props (req = required):
   diff      text(req, unified diff), title
   value     label(req), value(req, number or text), unit
   meter     label(req), value(req, number), min, max, unit
-  progress  label(req), value (0..1; omit or indeterminate=true for unknown), eta_s
+  progress  label(req), value (0..1) or indeterminate=true (one of the two is required), eta_s
   status    label(req), state(req) = idle|running|waiting|attention|done|failed, detail
   kv        rows(req) = [{"label": "...", "value": scalar}]
   table     columns(req) = ["A","B"], rows(req) = [["a1","b1"], ...]
@@ -41,6 +43,8 @@ Leaf types and props (req = required):
   approval  title(req), detail, command                       events: approve, deny
 Actions (how the user talks back): "actions": [{"on": "press", "action": {"kind": "emit", "event": "stop", "confirm": true}}]
   confirm=true makes the window ask the user before the event is delivered. Read events with genui_get_events.
+  Rules: a danger button's action needs confirm=true; an approval needs emit actions on both approve (with confirm=true) and deny.
+  Setting a prop to null removes it.
 
 Patch operations (genui_patch_window):
   {"op": "set_property", "node_id": "build.progress", "path": "/props/value", "value": 0.4}
@@ -184,8 +188,7 @@ fn is_open(id: &str) -> bool {
 fn spawn_view(id: &str, title: &str, args: &Value) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let view = exe.with_file_name("weaver-genui-view");
-    let dir = socket_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = ensure_socket_dir().map_err(|e| e.to_string())?;
     let log = std::fs::File::create(dir.join(format!("{id}.log"))).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(&view);
     cmd.args(["--id", id, "--title", title])
@@ -199,15 +202,27 @@ fn spawn_view(id: &str, title: &str, args: &Value) -> Result<(), String> {
     if let Some(h) = args.get("height").and_then(Value::as_f64) {
         cmd.args(["--height", &h.clamp(120.0, 1600.0).to_string()]);
     }
-    cmd.spawn()
+    let mut child = cmd
+        .spawn()
         .map_err(|e| format!("cannot start {}: {e}", view.display()))?;
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if is_open(id) {
+            // Reap the window when it exits, so no zombie is left behind.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
             return Ok(());
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            let log = std::fs::read_to_string(dir.join(format!("{id}.log"))).unwrap_or_default();
+            return Err(format!("the window exited ({status}). {}", log.trim()));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    // Do not leave a window to appear after the call has failed.
+    let _ = child.kill();
+    let _ = child.wait();
     let log = std::fs::read_to_string(dir.join(format!("{id}.log"))).unwrap_or_default();
     Err(format!(
         "the window did not start within 10 s. {}",

@@ -17,12 +17,29 @@ use std::path::PathBuf;
 use std::time::Duration;
 use weaver_genui::{Catalog, Document, Json};
 
-/// The directory that holds the window sockets.
+/// The directory that holds the window sockets: `$XDG_RUNTIME_DIR/weaver-genui`,
+/// or a per-user directory under the temp dir when that is unset.
 pub fn socket_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("weaver-genui")
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(dir) => PathBuf::from(dir).join("weaver-genui"),
+        None => {
+            use std::os::unix::fs::MetadataExt;
+            let uid = std::fs::metadata("/proc/self").map_or(0, |m| m.uid());
+            std::env::temp_dir().join(format!("weaver-genui-{uid}"))
+        }
+    }
+}
+
+/// Creates the socket directory, readable by this user only.
+pub fn ensure_socket_dir() -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let dir = socket_dir();
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    Ok(dir)
 }
 
 /// The socket of window `id`.
@@ -133,6 +150,46 @@ pub fn to_value(json: &Json) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_declined_toggle_change_is_undone() {
+        use crate::model::Model;
+        use weaver_genui::tiles::Interaction;
+        let mut m = Model::new("w".into(), "w".into());
+        let doc = json!({ "root": { "id": "root", "type": "column", "children": [
+            { "id": "live", "type": "toggle", "props": { "label": "Live", "on": false },
+              "actions": [{ "on": "change", "action": { "kind": "emit", "event": "live", "confirm": true } }] }
+        ] } });
+        m.load(&prepare_document(&doc, "w").unwrap()).unwrap();
+        let pending = m
+            .interact("live", Interaction::Toggle(true))
+            .expect("asks first");
+        let on = |m: &Model| {
+            m.doc
+                .as_ref()
+                .unwrap()
+                .node("live")
+                .unwrap()
+                .props
+                .get("on")
+                .cloned()
+        };
+        assert_eq!(on(&m), Some(Json::Bool(true)));
+        m.cancel(&pending);
+        assert_eq!(on(&m), Some(Json::Bool(false)));
+        assert!(m.events.is_empty());
+    }
+
+    #[test]
+    fn null_clears_an_optional_prop() {
+        use crate::model::Model;
+        let mut m = Model::new("w".into(), "w".into());
+        let doc = json!({ "root": { "id": "p", "type": "progress", "props": { "label": "x", "value": 0.5, "eta_s": 30 } } });
+        m.load(&prepare_document(&doc, "w").unwrap()).unwrap();
+        m.patch(&json!([{ "op": "set_property", "node_id": "p", "path": "/props/eta_s", "value": null }]), None)
+            .unwrap();
+        assert!(m.doc.as_ref().unwrap().root.props.get("eta_s").is_none());
+    }
 
     #[test]
     fn documents_get_their_envelope_filled_in() {

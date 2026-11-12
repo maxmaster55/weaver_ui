@@ -5,12 +5,12 @@
 
 use crate::{check_document, to_value};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 use weaver_genui::motion::TileMotion;
 use weaver_genui::tiles::Interaction;
-use weaver_genui::{parse_patch, Activation, Document, Node};
+use weaver_genui::{parse_patch, Activation, Document};
 
 /// How many unread events a window keeps.
 pub const MAX_EVENTS: usize = 256;
@@ -20,9 +20,8 @@ pub struct Model {
     pub title: String,
     pub start: Instant,
     pub doc: Option<Document>,
+    /// Also keeps the nodes it draws, exiting ones included.
     pub motion: TileMotion,
-    /// Every node seen, so exiting nodes can still be drawn.
-    pub nodes: HashMap<String, Node>,
     pub events: VecDeque<Value>,
     /// The window is gone (closed by the user or by an agent).
     pub closed: bool,
@@ -42,7 +41,6 @@ impl Model {
             start: Instant::now(),
             doc: None,
             motion: TileMotion::default(),
-            nodes: HashMap::new(),
             events: VecDeque::new(),
             closed: false,
             close_requested: false,
@@ -54,24 +52,11 @@ impl Model {
         self.start.elapsed().as_secs_f64()
     }
 
-    fn remember(&mut self) {
-        fn walk(node: &Node, out: &mut HashMap<String, Node>) {
-            out.insert(node.id.clone(), node.clone());
-            for child in &node.children {
-                walk(child, out);
-            }
-        }
-        if let Some(doc) = &self.doc {
-            walk(&doc.root, &mut self.nodes);
-        }
-    }
-
     fn changed(&mut self) {
         let now = self.now();
         if let Some(doc) = &self.doc {
             self.motion.update(doc, now);
         }
-        self.remember();
         if let Some(ctx) = &self.repaint {
             ctx.request_repaint();
         }
@@ -164,6 +149,26 @@ impl Model {
             _ => {}
         }
         None
+    }
+
+    /// The user declined the confirmation for `event`: undo the local change
+    /// that came with it (a toggle flips before its `change` is confirmed).
+    pub fn cancel(&mut self, event: &Value) {
+        let (Some(node_id), Some(on)) = (
+            event.get("node_id").and_then(Value::as_str),
+            event.get("value").and_then(Value::as_bool),
+        ) else {
+            return;
+        };
+        let Some(doc) = self.doc.as_mut() else {
+            return;
+        };
+        let is_toggle = doc
+            .node(node_id)
+            .is_some_and(|n| doc.kind_of(n) == weaver_genui::Kind::Toggle);
+        if is_toggle && doc.set_local_property(node_id, "on", (!on).into()).is_ok() {
+            self.changed();
+        }
     }
 
     pub fn push_event(&mut self, mut event: Value) {

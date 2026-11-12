@@ -117,7 +117,8 @@ impl Cx<'_> {
             text.into(),
             FontId::new(size, FontFamily::Name("heading".into())),
             color,
-            wrap,
+            // Narrow row columns can leave a negative width.
+            wrap.max(10.0),
         )
     }
     fn text(&self, text: impl Into<String>, size: f32, color: Color32, wrap: f32) -> Arc<Galley> {
@@ -125,7 +126,8 @@ impl Cx<'_> {
             text.into(),
             FontId::new(size, FontFamily::Proportional),
             color,
-            wrap,
+            // Narrow row columns can leave a negative width.
+            wrap.max(10.0),
         )
     }
     fn mono(&self, text: impl Into<String>, size: f32, color: Color32, wrap: f32) -> Arc<Galley> {
@@ -133,7 +135,8 @@ impl Cx<'_> {
             text.into(),
             FontId::new(size, FontFamily::Monospace),
             color,
-            wrap,
+            // Narrow row columns can leave a negative width.
+            wrap.max(10.0),
         )
     }
 }
@@ -245,7 +248,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
         "progress" | "meter" => {
             let indeterminate = prop(node, "indeterminate").and_then(Json::as_bool) == Some(true)
                 || (node.type_id == "progress" && prop(node, "value").is_none());
-            let (v, _) = num_value();
+            let (v, target) = num_value();
             let (lo, hi) = if node.type_id == "meter" {
                 (
                     prop_num(node, "min").unwrap_or(0.0),
@@ -263,7 +266,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             let readout = if indeterminate {
                 String::new()
             } else if node.type_id == "meter" {
-                let n = fmt_value(v, v.round());
+                let n = fmt_value(v, target);
                 if unit.is_empty() {
                     n
                 } else {
@@ -454,7 +457,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             let unit = prop_str(node, "unit");
             if let Some(last) = series.last() {
                 let r = cx.text(
-                    format!("{} {unit}", fmt_value(*last, last.round())),
+                    format!("{} {unit}", fmt_value(*last, *last)),
                     12.0,
                     cx.t.text,
                     f32::INFINITY,
@@ -677,9 +680,10 @@ pub struct View {
     pressed: Option<Pressed>,
     hits: Vec<Hit>,
     confirm: Option<Value>,
-    /// A press started while the confirm card was open; only such a press
-    /// can answer it (the release that opened it must not close it).
-    confirm_armed: bool,
+    /// Where a press started while the confirm card was open. Only a press
+    /// and release on the same answer count (so the release that opened the
+    /// card, or a drag onto a button, does not answer it).
+    confirm_press: Option<Pos2>,
     /// The height last asked of the compositor (set to the opening height).
     pub asked_height: f32,
     /// Scroll offset when the content is taller than the window.
@@ -695,21 +699,22 @@ pub struct View {
 impl View {
     pub fn ui(&mut self, ctx: &egui::Context, shared: &Shared) {
         let (lock, cvar) = &**shared;
-        let mut m = lock.lock().unwrap();
-        if m.repaint.is_none() {
-            m.repaint = Some(ctx.clone());
-        }
-        if m.close_requested {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
-        }
-        let now = m.now();
-        // Follow the system theme: reload when its files change.
+        // Follow the system theme: reload when its files change. Loading
+        // may run fc-match, so do it before taking the model lock.
+        let now = lock.lock().unwrap().now();
         if now - self.checked_at > 1.0 {
             self.checked_at = now;
             if self.theme.stale() {
                 self.theme = Theme::load();
                 self.styled = false;
             }
+        }
+        let mut m = lock.lock().unwrap();
+        if m.repaint.is_none() {
+            m.repaint = Some(ctx.clone());
+        }
+        if m.close_requested {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         if !self.styled {
             self.styled = true;
@@ -756,6 +761,10 @@ impl View {
                     ctx.request_repaint();
                 }
                 let origin = area.min - EVec2::new(0.0, self.scroll);
+                // Forget nodes that left, so one re-inserted later with the
+                // same rect still gets its layout.
+                self.sent
+                    .retain(|id, _| layout.iter().any(|(laid, _)| laid == id));
                 for (id, r) in layout {
                     let rect = Rect::new(
                         r.min.x as f64,
@@ -779,7 +788,7 @@ impl View {
                 if self.confirm.is_none() {
                     if down {
                         if let Some(hit) =
-                            pos.and_then(|p| self.hits.iter().find(|h| h.rect.contains(p)))
+                            pos.and_then(|p| self.hits.iter().rfind(|h| h.rect.contains(p)))
                         {
                             m.motion.press(&hit.id, true);
                             self.pressed = Some(Pressed {
@@ -824,13 +833,19 @@ impl View {
                 let hover = ctx.input(|i| i.pointer.hover_pos());
                 let mut hits = Vec::new();
                 for n in &frame.nodes {
-                    let node = m.nodes.get(&n.id).or_else(|| m.motion.node(&n.id));
-                    if let Some(node) = node {
+                    if let Some(node) = m.motion.node(&n.id) {
                         let prev = m.motion.previous(&n.id);
                         self.draw(&cx, &painter, origin, n, node, prev, hover, &mut hits);
                     }
                 }
-                self.hits = hits;
+                // Only the visible part of a scrolled control takes clicks.
+                self.hits = hits
+                    .into_iter()
+                    .filter_map(|mut h: Hit| {
+                        h.rect = h.rect.intersect(area);
+                        (h.rect.is_positive()).then_some(h)
+                    })
+                    .collect();
                 if overflow > 0.0 {
                     // A thin scroll indicator on the right edge.
                     let track = area.height();
@@ -854,8 +869,8 @@ impl View {
                 .to_string();
             let node_id = event.get("node_id").and_then(Value::as_str).unwrap_or("");
             let what = m
-                .nodes
-                .get(node_id)
+                .motion
+                .node(node_id)
                 .map(|n| {
                     ["title", "label"]
                         .iter()
@@ -866,18 +881,19 @@ impl View {
                 })
                 .unwrap_or_default();
             if ctx.input(|i| i.pointer.primary_pressed()) {
-                self.confirm_armed = true;
+                self.confirm_press = ctx.input(|i| i.pointer.interact_pos());
             }
-            match confirm_card(ctx, &cx, &name, &what, self.confirm_armed) {
+            match confirm_card(ctx, &cx, &name, &what, self.confirm_press) {
                 Some(true) => {
                     self.confirm = None;
-                    self.confirm_armed = false;
+                    self.confirm_press = None;
                     m.push_event(event);
                     notify = true;
                 }
                 Some(false) => {
                     self.confirm = None;
-                    self.confirm_armed = false;
+                    self.confirm_press = None;
+                    m.cancel(&event);
                 }
                 None => {}
             }
@@ -1175,7 +1191,7 @@ fn confirm_card(
     cx: &Cx,
     event: &str,
     what: &str,
-    armed: bool,
+    pressed_at: Option<Pos2>,
 ) -> Option<bool> {
     let t = cx.t;
     let screen = ctx.screen_rect();
@@ -1221,7 +1237,8 @@ fn confirm_card(
     let (hover, clicked, enter, escape) = ctx.input(|i| {
         (
             i.pointer.hover_pos(),
-            (armed && i.pointer.primary_released())
+            i.pointer
+                .primary_released()
                 .then(|| i.pointer.interact_pos())
                 .flatten(),
             i.key_pressed(Key::Enter),
@@ -1245,9 +1262,23 @@ fn confirm_card(
         let g = cx.text(label, 14.0, text, f32::INFINITY);
         painter.add(TextShape::new(r.center() - g.size() / 2.0, g, text));
     }
-    if enter || clicked.is_some_and(|p| ok.contains(p)) {
+    // Which answer a point gives: confirm, cancel (the button or outside
+    // the card), or none (the card's text).
+    let answer = |p: Pos2| {
+        if ok.contains(p) {
+            Some(true)
+        } else if cancel.contains(p) || !card.contains(p) {
+            Some(false)
+        } else {
+            None
+        }
+    };
+    let clicked = clicked
+        .zip(pressed_at)
+        .and_then(|(up, down)| answer(up).filter(|a| answer(down) == Some(*a)));
+    if enter || clicked == Some(true) {
         Some(true)
-    } else if escape || clicked.is_some_and(|p| cancel.contains(p) || !card.contains(p)) {
+    } else if escape || clicked == Some(false) {
         Some(false)
     } else {
         None

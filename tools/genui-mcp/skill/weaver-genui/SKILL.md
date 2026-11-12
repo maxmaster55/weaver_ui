@@ -55,7 +55,7 @@ Leaves (req = required):
 | `diff` | text(req, unified diff), title |
 | `value` | label(req), value(req), unit |
 | `meter` | label(req), value(req), min, max, unit |
-| `progress` | label(req), value 0..1 (omit for indeterminate), eta_s |
+| `progress` | label(req), value 0..1 or `indeterminate: true` (one is required), eta_s |
 | `status` | label(req), state(req) = idle, running, waiting, attention, done or failed; detail |
 | `kv` | rows(req) = `[{"label", "value"}]` |
 | `table` | columns(req), rows(req) = `[["a", "b"], ...]` |
@@ -70,6 +70,8 @@ Leaves (req = required):
 ## Rules the validator enforces (errors come back as tool errors)
 
 - A `danger` button's action must have `"confirm": true`.
+- An `approval` needs emit actions on both `approve` (with `"confirm": true`)
+  and `deny`.
 - Actions: `[{"on": "press", "action": {"kind": "emit", "event": "stop", "confirm": true}}]`.
   `on` must be one of the component's events. `confirm` makes the window ask the
   user first.
@@ -88,7 +90,7 @@ Leaves (req = required):
 {"op": "replace_node", "node_id": "files", "node": NODE}
 ```
 
-Batch everything that changed at one milestone into one patch: the window
+Setting a prop to `null` removes it. Batch everything that changed at one milestone into one patch: the window
 animates the whole change together. Lists (`steps`, `lines`, `rows`) are
 replaced whole with `set_property`.
 

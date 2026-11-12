@@ -98,7 +98,8 @@ fn mtime(path: &Path) -> Option<SystemTime> {
 /// that family name (not a fallback).
 pub fn font_file(family: &str) -> Option<PathBuf> {
     let out = std::process::Command::new("fc-match")
-        .args(["-f", "%{family}\n%{file}", family])
+        // `--` so a family name starting with `-` is not read as a flag.
+        .args(["-f", "%{family}\n%{file}", "--", family])
         .output()
         .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -199,6 +200,13 @@ impl Theme {
             get(path).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
         };
         let palette_name = s(&["theme", "custom_palette"])?;
+        // A palette name, not a path: stay inside palettes/.
+        if palette_name.is_empty()
+            || palette_name.contains(['/', '\\'])
+            || palette_name.starts_with('.')
+        {
+            return None;
+        }
         let mode = s(&["theme", "mode"]).unwrap_or_else(|| "dark".into());
         let palette_path = dir.join("palettes").join(format!("{palette_name}.json"));
         let palette: Value =

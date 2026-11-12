@@ -16,6 +16,7 @@ use genui_mcp::{socket_path, valid_window_id};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,7 +38,10 @@ fn handle(shared: &Shared, req: &Value) -> Value {
             let Some(text) = req.get("document").and_then(Value::as_str) else {
                 return fail("load needs `document` as JSON text".into());
             };
-            match lock.lock().unwrap().load(text) {
+            let result = lock.lock().unwrap().load(text);
+            // The opening window may be waiting for its first document.
+            cvar.notify_all();
+            match result {
                 Ok(revision) => json!({ "ok": true, "revision": revision }),
                 Err(e) => fail(e),
             }
@@ -80,17 +84,19 @@ fn handle(shared: &Shared, req: &Value) -> Value {
             })
         }
         "close" => {
-            let mut m = lock.lock().unwrap();
-            m.close_requested = true;
-            if let Some(ctx) = &m.repaint {
-                ctx.request_repaint();
+            {
+                let mut m = lock.lock().unwrap();
+                m.close_requested = true;
+                if let Some(ctx) = &m.repaint {
+                    ctx.request_repaint();
+                }
             }
+            // Free the id before replying, so the agent can reopen it at once.
+            mark_closed(shared);
             // A window that is not on screen may not draw again soon; do
             // not wait for it.
-            let shared = shared.clone();
-            std::thread::spawn(move || {
+            std::thread::spawn(|| {
                 std::thread::sleep(Duration::from_secs(2));
-                finish(&shared);
                 std::process::exit(0);
             });
             json!({ "ok": true })
@@ -99,31 +105,54 @@ fn handle(shared: &Shared, req: &Value) -> Value {
     }
 }
 
-/// Marks the window closed, wakes waiting agents, removes the socket.
-fn finish(shared: &Shared) {
+/// Marks the window closed, wakes waiting agents and removes the socket,
+/// once: a second call does nothing, so it never unlinks the socket of a
+/// new window that reused the id.
+fn mark_closed(shared: &Shared) -> bool {
     let (lock, cvar) = &**shared;
-    let id = {
-        let mut m = lock.lock().unwrap();
-        if !m.closed {
-            m.closed = true;
-            m.push_event(json!({ "kind": "closed" }));
-        }
-        cvar.notify_all();
-        m.id.clone()
-    };
-    let _ = std::fs::remove_file(socket_path(&id));
-    // Give waiting agents a moment to read the close event.
-    std::thread::sleep(Duration::from_millis(300));
+    let mut m = lock.lock().unwrap();
+    if m.closed {
+        return false;
+    }
+    m.closed = true;
+    m.push_event(json!({ "kind": "closed" }));
+    cvar.notify_all();
+    let _ = std::fs::remove_file(socket_path(&m.id));
+    true
 }
 
+/// Closes the window on the way out of the process.
+fn finish(shared: &Shared) {
+    if mark_closed(shared) {
+        // Give waiting agents a moment to read the close event.
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// The most connections served at once.
+const MAX_CONNECTIONS: usize = 32;
+/// How long a connection may sit without sending a whole request.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+
 fn serve(shared: Shared, stream: UnixStream) {
-    let mut reader = BufReader::new(stream.try_clone().expect("socket clone"));
+    let _ = stream.set_read_timeout(Some(IDLE_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let Ok(clone) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(clone);
     let mut writer = stream;
     loop {
         let mut line = String::new();
         match (&mut reader).take(MAX_REQUEST as u64).read_line(&mut line) {
             Ok(0) | Err(_) => return,
             Ok(_) => {}
+        }
+        if !line.ends_with('\n') {
+            // Longer than MAX_REQUEST: answer once and hang up rather than
+            // read the rest of the line as further requests.
+            let _ = writer.write_all(b"{\"ok\":false,\"error\":\"request too large\"}\n");
+            return;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
             Ok(req) => handle(&shared, &req),
@@ -161,9 +190,7 @@ fn main() {
     let height: Option<f32> = arg(&args, "--height").and_then(|h| h.parse().ok());
 
     let path = socket_path(&id);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
+    let _ = genui_mcp::ensure_socket_dir();
     if UnixStream::connect(&path).is_ok() {
         eprintln!("window {id} is already open");
         std::process::exit(1);
@@ -181,9 +208,17 @@ fn main() {
     {
         let shared = shared.clone();
         std::thread::spawn(move || {
+            let open = Arc::new(AtomicUsize::new(0));
             for stream in listener.incoming().flatten() {
-                let shared = shared.clone();
-                std::thread::spawn(move || serve(shared, stream));
+                if open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    open.fetch_sub(1, Ordering::SeqCst);
+                    continue;
+                }
+                let (shared, open) = (shared.clone(), open.clone());
+                std::thread::spawn(move || {
+                    serve(shared, stream);
+                    open.fetch_sub(1, Ordering::SeqCst);
+                });
             }
         });
     }
