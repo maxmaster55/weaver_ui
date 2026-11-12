@@ -3,41 +3,60 @@
 version = 4
 
 [[package]]
-name = "weave-core"
+name = "weave-geometry"
 version = "0.1.0"
-source = "git+https://github.com/maxmaster55/weave-motion#d1e79e50fa7af3a796a7cc5e85b856b5522ba906"
+source = "git+https://github.com/maxmaster55/weave-motion#7c2bdf256fdd50215c74625e4e36cb95482b7ead"
+dependencies = [
+ "weaver-motion",
+]
+
+[[package]]
+name = "weave-scene"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weave-motion#7c2bdf256fdd50215c74625e4e36cb95482b7ead"
+dependencies = [
+ "weave-geometry",
+ "weaver-motion",
+]
 
 [[package]]
 name = "weaver-charts"
 version = "0.1.0"
-source = "git+https://github.com/maxmaster55/weaver-charts#fd1d6d2a1db96871fd461562829495a7693a60a2"
+source = "git+https://github.com/maxmaster55/weaver-charts#433d4fcf38c2b6d8ce566df641a8d2f5cea2655e"
 dependencies = [
- "weave-core",
+ "weaver-motion",
 ]
 
 [[package]]
 name = "weaver-genui"
 version = "0.2.0"
 dependencies = [
- "weave-core",
+ "weave-geometry",
+ "weave-scene",
  "weaver-charts",
  "weaver-icons",
  "weaver-layout",
+ "weaver-motion",
  "weaver-tasks",
 ]
 
 [[package]]
 name = "weaver-icons"
 version = "0.1.0"
-source = "git+https://github.com/maxmaster55/weaver-icons#3e0c53c90c08d721da0af8852e259225c05fa1f3"
+source = "git+https://github.com/maxmaster55/weaver-icons#841ef1aefe275b92144481496b0f34a0b985709b"
 
 [[package]]
 name = "weaver-layout"
 version = "0.1.0"
-source = "git+https://github.com/maxmaster55/weaver-layout#93fd855ddf5164b1a1f0dd65532677ba97866e93"
+source = "git+https://github.com/maxmaster55/weaver-layout#ee31de115b774b94cbec8ed3c18f993c3fd4a5d6"
 dependencies = [
- "weave-core",
+ "weaver-motion",
 ]
+
+[[package]]
+name = "weaver-motion"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weave-motion#7c2bdf256fdd50215c74625e4e36cb95482b7ead"
 
 [[package]]
 name = "weaver-tasks"
