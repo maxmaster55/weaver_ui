@@ -18,7 +18,7 @@ const SUPPORTED: [&str; 4] = ["2025-06-18", "2025-03-26", "2024-11-05", "2025-11
 
 const GUIDE: &str = r#"weaver-genui windows show a declarative UI document (agent-tile catalog) in a native window on the user's desktop. Use them to show what you are doing: the task, a steps list, progress, the files you touch, commands you run, and approvals you need. Keep one window per task and update it with patches as you work; do not reopen it for every change.
 
-Document: {"root": NODE} (version/profile/revision/document_id are filled in for you).
+Document: {"root": NODE, "motion"?: "standard"|"expressive"|"calm"} (version/revision/document_id are filled in for you; motion is intent: calm for dashboards that update often).
 NODE: {"id": "unique-id", "type": TYPE, "props": {...}, "children": [NODE...]?, "actions": [...]?, "emphasis": "low"|"normal"|"high"?}
 Ids: letters, digits, _ - . : /  (unique in the document). At most 80 nodes, depth 6.
 

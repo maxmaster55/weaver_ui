@@ -37,8 +37,14 @@ new window for every update. Do not open windows for one-line answers.
 
 ## Document shape
 
-`{"root": NODE}`; the envelope (version, profile, revision, document_id) is
+`{"root": NODE, "motion"?}`; the envelope (version, revision, document_id) is
 filled in. `NODE = {"id", "type", "props", "children"?, "actions"?, "emphasis"?}`.
+
+- `emphasis`: `low` (secondary detail), `normal` (default) or `high` (what the
+  user should look at now; the window highlights it).
+- `motion`: `standard` (default), `expressive` (celebratory, for a short
+  result window) or `calm` (for dashboards that update often). You choose
+  intent, never durations; reduced-motion settings always win.
 
 - Ids are unique, made of letters, digits and `_ - . : /`.
 - At most 80 nodes, depth 6; text props are capped (log lines, table rows).
@@ -136,12 +142,18 @@ once read.
 
 ## Setup (if the tools are missing)
 
+The server is `/mnt/data/proj/weaver/weaver-genui/tools/genui-mcp/mcp.sh`
+(stdio). Build it, then register it with your agent:
+
 ```sh
-cd /mnt/data/proj/weaver/weaver-genui/tools/genui-mcp
-cargo build --release --offline
-claude mcp add -s user weaver-genui -- "$PWD/mcp.sh"
+cd /mnt/data/proj/weaver/weaver-genui/tools/genui-mcp && cargo build --release
+claude mcp add -s user weaver-genui -- "$PWD/mcp.sh"   # Claude Code, then /mcp
+agy mcp add weaver-genui "$PWD/mcp.sh"                  # Antigravity CLI
+opencode: "mcp": {"weaver-genui": {"type": "local", "command": ["<path>/mcp.sh"]}}
+codex: [mcp_servers.weaver-genui] command = "<path>/mcp.sh"
 ```
 
-Then reconnect with `/mcp`. `python3 examples/demo.py` plays a scripted demo
+Some agents prefix tool names with the server name (for example
+`weaver-genui_genui_open_window`); the tools are the same. `python3 examples/demo.py` plays a scripted demo
 with four windows. Windows live in `$XDG_RUNTIME_DIR/weaver-genui/`; each has
 a `.log` file for errors.
