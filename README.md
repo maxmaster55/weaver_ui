@@ -55,7 +55,7 @@ weaver-genui = { git = "https://github.com/maxmaster55/weaver_ui", features = ["
 | *(none)* | Documents, patches, signals, interaction | nothing |
 | `layout` | `Document::layout(w, h)`: a rectangle per node | [weaver-layout](https://github.com/maxmaster55/weaver-layout) |
 | `svg` | `render::SvgRenderer`: draw a document to SVG | + [weaver-charts](https://github.com/maxmaster55/weaver-charts), [weaver-icons](https://github.com/maxmaster55/weaver-icons) |
-| `motion` | `render::Scene`: animated frames | + [weave-motion](https://github.com/maxmaster55/weave-motion) |
+| `motion` | `render::Scene` (with `svg`) and `motion::TileMotion`: animated frames | + [weave-motion](https://github.com/maxmaster55/weave-motion) |
 
 ## A document in 20 lines
 
@@ -474,6 +474,44 @@ history.undo(&mut doc)?; // the whole word goes
 assert_eq!(doc.node("name").unwrap().str_prop("value"), Some(""));
 # Ok::<(), weaver_genui::Error>(())
 ```
+
+## Agent windows
+
+`Catalog::tiles()` is a closed, strictly typed component set for windows an
+agent opens and drives: `heading`, `text`, `markdown`, `diff`, `value`,
+`meter`, `progress`, `status`, `kv`, `table`, `log`, `checklist`, `steps`,
+`chart`, `button`, `toggle` and `approval`. A misspelt prop or a value of the
+wrong type is an error that says what was expected, so a model can correct
+itself. Tile actions only `emit` events back to the agent, and
+`"confirm": true` makes the host ask the user first.
+
+```rust
+use weaver_genui::tiles::Interaction;
+use weaver_genui::{Activation, Catalog, Document};
+
+let mut doc = Document::from_json_with(
+    r#"{"version":"1.0","document_id":"review","revision":1,
+        "root":{"id":"root","type":"column","children":[
+          {"id":"ask","type":"approval","props":{"title":"Apply the fix?"},
+           "actions":[{"on":"approve","action":{"kind":"emit","event":"apply","confirm":true}},
+                      {"on":"deny","action":{"kind":"emit","event":"skip"}}]}]}}"#,
+    Catalog::tiles(),
+)?;
+let answer = doc.interact("ask", Interaction::Approve)?;
+assert!(matches!(answer, Activation::Emit { confirm: true, .. }));
+# Ok::<(), weaver_genui::Error>(())
+```
+
+`tiles::catalog_json()` describes the set for a model. Nodes carry an
+`emphasis` (`low`, `normal`, `high`) and documents a `motion` character
+(`standard`, `expressive`, `calm`); patches can also `insert_node` and
+`move_node` next to a sibling id. Hosts that draw tiles themselves animate them
+with `motion::TileMotion` (feature `motion`).
+
+[`tools/genui-mcp`](tools/genui-mcp) is an MCP server that opens these
+documents as native desktop windows, so an agent can show its progress and ask
+for approvals. [`wasm/`](wasm) builds the same documents and motion for the
+browser as a small C ABI with a JavaScript wrapper.
 
 ## JavaScript and TypeScript
 
