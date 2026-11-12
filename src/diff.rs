@@ -179,6 +179,11 @@ fn prop_changes<'a>(from: &Json, to: &'a Json) -> Option<Vec<(&'a str, &'a Json)
         .filter(|(i, (_, v))| old.get(*i).map(|(_, o)| o) != Some(v))
         .map(|(_, (k, v))| (k.as_str(), v))
         .collect();
+    // Setting a key to `null` removes it, so a literal null needs the whole
+    // object.
+    if changes.iter().any(|(_, v)| **v == Json::Null) {
+        return None;
+    }
     Some(changes)
 }
 

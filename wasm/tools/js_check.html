@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>weaver-genui.js check</title>
+</head>
+<body>
+<pre id="out">running…</pre>
+<script type="module">
+// Checks the JS glue against the real module. Run headless with
+// `python3 tools/firefox_check.py`, which serves this page and collects the
+// results it reports to /report.
+import { WuiMotion, WuiError } from "../weaver-genui.js";
+
+const results = [];
+const report = (name, ok, message = "") => {
+  results.push(`${ok ? "ok  " : "FAIL"} ${name}${message ? ": " + message : ""}`);
+  return fetch(`/report?suite=js&name=${encodeURIComponent(name)}&ok=${ok ? 1 : 0}&msg=${encodeURIComponent(message)}`);
+};
+const pending = [];
+const check = (name, fn) => {
+  try {
+    const value = fn();
+    pending.push(report(name, value !== false, value === false ? "returned false" : ""));
+  } catch (e) {
+    pending.push(report(name, false, `${e.name}: ${e.message}`));
+  }
+};
+const throwsWui = (name, fn, code) => check(name, () => {
+  try { fn(); } catch (e) {
+    if (!(e instanceof WuiError)) throw new Error(`threw ${e.name} (${e.message}), not WuiError`);
+    if (code && e.code !== code) throw new Error(`code ${e.code}, expected ${code}: ${e.message}`);
+    return true;
+  }
+  throw new Error("did not throw");
+});
+
+const doc = (revision = 1) => ({
+  version: "1.0", document_id: "check", revision, profile: "desktop",
+  root: { id: "tile", type: "column", props: {}, children: [
+    { id: "heading", type: "heading", props: { text: "Ünïcode ✓" } },
+    { id: "progress", type: "progress", props: { label: "P", value: 0.2 } },
+    { id: "verbose", type: "toggle", props: { label: "Verbose" } },
+    { id: "stop", type: "button", props: { label: "Stop", style: "danger" },
+      actions: [{ on: "press", action: { kind: "emit", event: "stop", confirm: true } }] },
+  ] },
+});
+
+try {
+  // A failed load is not cached: the second attempt at the same URL works.
+  const flaky = new URL("/flaky.wasm", location.href);
+  let firstFailed = false;
+  try { await WuiMotion.load(flaky); } catch { firstFailed = true; }
+  const m = await WuiMotion.load(flaky);
+  check("failed load is evicted from the cache", () => firstFailed && !!m.handle);
+
+  check("update returns a report", () => m.update(doc(), 0).entered.length === 5);
+  check("layout", () => m.layout("heading", { x: 0, y: 0, width: 100, height: 20 }));
+  check("layout accepts w/h", () => m.layout("progress", { x: 0, y: 30, w: 100, h: 20 }));
+  check("tick returns a frame", () => {
+    const frame = m.tick(1 / 60);
+    const n = frame.nodes.find((x) => x.id === "heading");
+    return frame.needs_frame === true && n.bounds.width === 100 && typeof n.flip.scale_x === "number";
+  });
+  check("press unknown id is false", () => m.press("ghöst", true) === false);
+  check("press known id", () => m.press("stop", true) === true);
+  check("interact emits", () => {
+    const a = m.interact("stop", "press", undefined, 0.1);
+    return a.kind === "emit" && a.event === "stop" && a.confirm === true;
+  });
+  check("interact toggle with a value", () => {
+    const a = m.interact("verbose", "toggle", true, 0.2);
+    return a.kind === "changed" && a.revision === 2 && m.document().revision === 2;
+  });
+  check("interact with nothing to do is null", () => m.interact("heading", "press", undefined, 0.2) === null);
+  check("document round-trips unicode", () => m.document().root.children[0].props.text === "Ünïcode ✓");
+  check("node previous is null without a swap", () => m.node("progress", { previous: true }) === null);
+  check("patch", () => {
+    const r = m.patch({ document_id: "check", base_revision: 2, transaction_id: "t",
+      operations: [{ op: "set_property", node_id: "progress", path: "/props/value", value: 1 }] }, 0.3);
+    return r.animated.length === 1 && r.finished[0] === "progress";
+  });
+
+  throwsWui("update(undefined)", () => m.update(undefined), "argument");
+  throwsWui("update(function)", () => m.update(() => 1), "argument");
+  throwsWui("update(symbol)", () => m.update(Symbol("x")), "argument");
+  throwsWui("update(cyclic)", () => { const a = {}; a.a = a; m.update(a); }, "argument");
+  throwsWui("update(invalid doc)", () => m.update({ version: "1.0" }), "rejected");
+  throwsWui("update(bad JSON text)", () => m.update("{"), "rejected");
+  throwsWui("stale patch", () => m.patch({ document_id: "check", base_revision: 1, transaction_id: "t", operations: [] }), "rejected");
+  throwsWui("layout(id, null)", () => m.layout("stop", null), "argument");
+  throwsWui("layout(id, {x})", () => m.layout("stop", { x: 1 }), "argument");
+  throwsWui("layout NaN", () => m.layout("stop", { x: NaN, y: 0, width: 1, height: 1 }), "argument");
+  throwsWui("layout beyond the coordinate limit", () => m.layout("stop", { x: 0, y: 0, width: 2e6, height: 1 }), "argument");
+  throwsWui("non-string id", () => m.press(42, true), "argument");
+  throwsWui("undefined id", () => m.press(undefined, true), "argument");
+  throwsWui("interact value without JSON", () => m.interact("verbose", "toggle", () => 1), "argument");
+  throwsWui("interact wrong value type", () => m.interact("verbose", "toggle", "yes"), "argument");
+  throwsWui("unknown interaction name", () => m.interact("stop", "poke"), "argument");
+  throwsWui("unknown node interaction", () => m.interact("ghost", "press"), "unknown_node");
+  throwsWui("tick NaN", () => m.tick(NaN), "argument");
+  throwsWui("unknown policy", () => m.setPolicy("slow"), "argument");
+  check("error message is the Rust text", () => {
+    try { m.update("{"); } catch (e) { return e.message.startsWith("wui: invalid JSON"); }
+    return false;
+  });
+
+  // Many calls with large inputs: memory growth and alloc/free stay sound.
+  check("repeated large updates", () => {
+    const big = doc(5);
+    big.root.children.push({ id: "log", type: "log", props: { lines: Array.from({ length: 200 }, (_, i) => "x".repeat(150) + i) } });
+    for (let i = 0; i < 200; i++) m.update(big, 1 + i / 60);
+    return m.tick(5).nodes.length === 6;
+  });
+
+  const s = m.sibling({ scheme: "expressive" });
+  check("sibling instances are independent", () => s.tick(0).nodes.length === 0 && m.tick(5).nodes.length === 6);
+  s.free();
+  throwsWui("use after free", () => s.tick(0), "handle");
+} catch (e) {
+  pending.push(report("harness", false, `${e.name}: ${e.message}`));
+}
+await Promise.all(pending);
+document.getElementById("out").textContent = results.join("\n");
+await fetch("/done?suite=js");
+</script>
+</body>
+</html>

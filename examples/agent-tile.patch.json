@@ -1,0 +1,44 @@
+{
+  "document_id": "agent-api-tests",
+  "base_revision": 1,
+  "transaction_id": "needs-database-reset",
+  "operations": [
+    { "op": "set_property", "node_id": "state", "path": "/props/state", "value": "attention" },
+    { "op": "set_property", "node_id": "state", "path": "/props/detail", "value": "Integration tests need a clean database" },
+    { "op": "set_property", "node_id": "state", "path": "/emphasis", "value": "high" },
+    { "op": "set_property", "node_id": "progress", "path": "/props/value", "value": 0.61 },
+    { "op": "set_property", "node_id": "progress", "path": "/props/eta_s", "value": null },
+    {
+      "op": "set_property",
+      "node_id": "plan",
+      "path": "/props/steps",
+      "value": [
+        { "label": "Build workspace", "state": "done" },
+        { "label": "Unit tests", "state": "done" },
+        { "label": "Integration tests", "state": "pending" },
+        { "label": "Summarise failures", "state": "pending" }
+      ]
+    },
+    {
+      "op": "insert_node",
+      "parent_id": "tile",
+      "after": "state",
+      "node": {
+        "id": "reset-db",
+        "type": "approval",
+        "props": {
+          "title": "Reset the test database?",
+          "detail": "Drops and recreates api_test on localhost before the integration tests run.",
+          "command": "dropdb api_test && createdb api_test"
+        },
+        "emphasis": "high",
+        "actions": [
+          { "on": "approve", "action": { "kind": "emit", "event": "approve_reset", "confirm": true } },
+          { "on": "deny", "action": { "kind": "emit", "event": "deny_reset" } }
+        ]
+      }
+    },
+    { "op": "move_node", "node_id": "output", "parent_id": "tile", "after": "progress" },
+    { "op": "remove_node", "node_id": "stop" }
+  ]
+}

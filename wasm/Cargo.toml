@@ -1,0 +1,27 @@
+[package]
+name = "weaver-genui-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Browser (wasm32) C ABI over weaver-genui and its motion layer"
+publish = false
+
+[lib]
+name = "weaver_genui_wasm"
+path = "src/lib.rs"
+# `cdylib` is the .wasm module; `rlib` lets the native unit tests link it.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+weaver-genui = { path = "..", features = ["motion"] }
+
+# A workspace of its own: this crate is never part of the root crate's build,
+# and its release profile below applies.
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

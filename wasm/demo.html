@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>weaver-genui wasm demo</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; background: #f4f4f6; color: #1d1d22; }
+  header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  #status { color: #666; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+  .tile { position: relative; }
+  /* The measure layer is laid out by the browser and never drawn; the paint
+     layer draws every node absolutely from the motion frame. */
+  .measure { visibility: hidden; }
+  .paint { position: absolute; inset: 0; }
+  .paint > .node { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; overflow: hidden; }
+  .paint > .node.container { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .paint > .node.nested { background: transparent; box-shadow: none; }
+  .layer { position: absolute; inset: 0; }
+  .col { display: flex; flex-direction: column; }
+  .row { display: flex; flex-direction: row; }
+  .row > * { flex: 1; }
+  .gap-none { gap: 0; } .gap-small { gap: 6px; } .gap-medium { gap: 10px; } .gap-large { gap: 16px; }
+  .measure > .col, .measure > .row { padding: 14px; }
+  .c { padding: 6px 8px; }
+  .heading { font-size: 16px; font-weight: 600; }
+  .muted { color: #777; } .success { color: #18794e; } .warning { color: #a35200; } .danger { color: #c62828; }
+  .label { font-size: 12px; color: #666; }
+  .num { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .bar { position: relative; height: 8px; background: #e6e6ea; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .fill { position: absolute; inset: 0 auto 0 0; background: #4767d6; border-radius: 4px; }
+  .wave { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, rgba(255,255,255,.55) 0 10px, transparent 10px 20px); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; background: #eee; font-size: 12px; }
+  .s-running { background: #dfe7ff; } .s-waiting, .s-attention { background: #ffe8c7; }
+  .s-done { background: #d6f2e3; } .s-failed { background: #ffd9d9; }
+  ul.steps, ul.checks { list-style: none; margin: 4px 0 0; padding: 0; }
+  pre.log { margin: 4px 0 0; font-size: 11px; max-height: 6.5em; overflow: hidden; white-space: pre-wrap; }
+  button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid #bbb; background: #fff; cursor: pointer; }
+  button.danger { border-color: #c62828; color: #c62828; }
+  button.primary { background: #4767d6; color: #fff; border-color: #4767d6; }
+  /* Press feedback widens the button's box (padding grows, negative margin
+     keeps the layout); the text is never scaled. */
+  [data-act] { --px: 0px; --py: 0px; padding: calc(4px + var(--py)) calc(12px + var(--px)); margin: calc(-1 * var(--py)) calc(-1 * var(--px)); }
+  input[data-act] { padding: 0; margin: 0; }
+  #status.paused { color: #a35200; font-weight: 600; }
+  .approval { border-left: 3px solid #a35200; }
+  .approval code { display: block; font-size: 11px; margin: 4px 0; }
+  #events { background: #fff; padding: 8px; min-height: 4em; max-height: 12em; overflow: auto; font-size: 12px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <strong>weaver-genui (wasm) agent tiles</strong>
+  <button id="replay">Replay</button>
+  <label>Motion <select id="policy"><option>full</option><option>reduced</option><option>off</option></select></label>
+  <label>Scheme <select id="scheme"><option value="document">per document</option><option>standard</option><option>expressive</option><option>calm</option></select></label>
+  <button id="pause" aria-pressed="false">Pause live motion</button>
+  <span id="status">loading…</span>
+</header>
+<div id="grid"></div>
+<pre id="events">Events sent back to the agent appear here.</pre>
+
+<script type="module">
+import { WuiMotion } from "./weaver-genui.js";
+
+// ---------------------------------------------------------------------------
+// Documents (desktop profile) and the patches applied on a timer.
+// ---------------------------------------------------------------------------
+
+const apiTests = {
+  version: "1.0", document_id: "agent-api-tests", revision: 1, profile: "desktop", motion: "calm",
+  root: { id: "tile", type: "column", props: { gap: "medium" }, children: [
+    { id: "heading", type: "heading", props: { text: "Run the API test suite" } },
+    { id: "state", type: "status", props: { label: "Agent", state: "running", detail: "cargo test --workspace" } },
+    { id: "progress", type: "progress", props: { label: "Tests", value: 0.42, eta_s: 95 } },
+    { id: "counts", type: "row", props: { gap: "small" }, children: [
+      { id: "passed", type: "value", props: { label: "Passed", value: 214 } },
+      { id: "failed", type: "value", props: { label: "Failed", value: 0 }, emphasis: "low" },
+    ] },
+    { id: "plan", type: "steps", props: { steps: [
+      { label: "Build workspace", state: "done" },
+      { label: "Unit tests", state: "running" },
+      { label: "Integration tests", state: "pending" },
+      { label: "Summarise failures", state: "pending" },
+    ] } },
+    { id: "output", type: "log", props: { title: "Output", lines: [
+      "   Compiling api v0.4.1",
+      "    Finished `test` profile in 41.2s",
+      "     Running unittests src/lib.rs",
+      "test auth::rejects_expired_token ... ok",
+      "test auth::refreshes_session ... ok",
+    ] } },
+    { id: "stop", type: "button", props: { label: "Stop run", style: "danger" },
+      actions: [{ on: "press", action: { kind: "emit", event: "stop", confirm: true } }] },
+  ] },
+};
+
+const bundle = {
+  version: "1.0", document_id: "agent-bundle", revision: 1, profile: "desktop", motion: "expressive",
+  root: { id: "tile", type: "column", props: { gap: "medium" }, children: [
+    { id: "heading", type: "heading", props: { text: "Build the web bundle" } },
+    { id: "state", type: "status", props: { label: "Agent", state: "running", detail: "vite build" } },
+    { id: "progress", type: "progress", props: { label: "Modules", value: 0.1 } },
+    { id: "plan", type: "steps", props: { steps: [
+      { label: "Resolve imports", state: "running" },
+      { label: "Transform", state: "pending" },
+      { label: "Minify", state: "pending" },
+    ] } },
+    { id: "cancel", type: "button", props: { label: "Cancel build", style: "danger" },
+      actions: [{ on: "press", action: { kind: "emit", event: "cancel", confirm: true } }] },
+  ] },
+};
+
+const audit = {
+  version: "1.0", document_id: "agent-audit", revision: 1, profile: "desktop",
+  root: { id: "tile", type: "column", props: { gap: "medium" }, children: [
+    { id: "heading", type: "heading", props: { text: "Dependency audit" } },
+    { id: "state", type: "status", props: { label: "Agent", state: "running", detail: "scanning lockfile" } },
+    { id: "counts", type: "row", props: { gap: "small" }, children: [
+      { id: "advisories", type: "value", props: { label: "Advisories", value: 3 } },
+      { id: "packages", type: "value", props: { label: "Packages", value: 412 } },
+    ] },
+    { id: "found", type: "log", props: { title: "Findings", lines: ["lodash 4.17.20: prototype pollution"] } },
+    { id: "rescan", type: "button", props: { label: "Rescan", style: "secondary" },
+      actions: [{ on: "press", action: { kind: "emit", event: "rescan" } }] },
+  ] },
+};
+
+const migration = {
+  version: "1.0", document_id: "agent-migration", revision: 1, profile: "desktop",
+  root: { id: "tile", type: "column", props: { gap: "medium" }, children: [
+    { id: "heading", type: "heading", props: { text: "Migrate orders table" } },
+    { id: "state", type: "status", props: { label: "Agent", state: "running", detail: "copying rows" } },
+    { id: "rate", type: "meter", props: { label: "Rows / s", value: 1200, min: 0, max: 5000 } },
+    { id: "progress", type: "progress", props: { label: "Rows copied", value: 0.05 } },
+    { id: "pause", type: "button", props: { label: "Pause", style: "primary" },
+      actions: [{ on: "press", action: { kind: "emit", event: "pause" } }] },
+  ] },
+};
+
+const set = (node_id, prop, value) => ({ op: "set_property", node_id, path: `/props/${prop}`, value });
+
+// Each script entry: [seconds after start, operations or a function of the document].
+const scripts = {
+  "agent-api-tests": [
+    [2.5, [set("progress", "value", 0.5), set("passed", "value", 251)]],
+    [5, [ // examples/agent-tile.patch.json
+      set("state", "state", "attention"),
+      set("state", "detail", "Integration tests need a clean database"),
+      { op: "set_property", node_id: "state", path: "/emphasis", value: "high" },
+      set("progress", "value", 0.61),
+      set("progress", "eta_s", null),
+      set("plan", "steps", [
+        { label: "Build workspace", state: "done" }, { label: "Unit tests", state: "done" },
+        { label: "Integration tests", state: "pending" }, { label: "Summarise failures", state: "pending" },
+      ]),
+      { op: "insert_node", parent_id: "tile", after: "state", node: {
+        id: "reset-db", type: "approval", emphasis: "high",
+        props: { title: "Reset the test database?",
+          detail: "Drops and recreates api_test on localhost before the integration tests run.",
+          command: "dropdb api_test && createdb api_test" },
+        actions: [
+          { on: "approve", action: { kind: "emit", event: "approve_reset", confirm: true } },
+          { on: "deny", action: { kind: "emit", event: "deny_reset" } },
+        ] } },
+      { op: "move_node", node_id: "output", parent_id: "tile", after: "progress" },
+      { op: "remove_node", node_id: "stop" },
+    ]],
+  ],
+  "agent-bundle": [
+    [2, [set("progress", "value", 0.35), set("plan", "steps", [
+      { label: "Resolve imports", state: "done" }, { label: "Transform", state: "running" }, { label: "Minify", state: "pending" }])]],
+    [4, [set("progress", "value", 0.7)]],
+    [6.5, [set("progress", "value", 1), set("state", "state", "done"), set("state", "detail", "dist/ 412 kB"),
+      set("plan", "steps", [
+        { label: "Resolve imports", state: "done" }, { label: "Transform", state: "done" }, { label: "Minify", state: "done" }]),
+      { op: "remove_node", node_id: "cancel" },
+      { op: "insert_node", parent_id: "tile", node: { id: "ready", type: "text", props: { text: "Bundle ready", tone: "success" } } }]],
+  ],
+  "agent-audit": [
+    [3, [set("advisories", "value", 5), set("packages", "value", 418),
+      set("found", "lines", ["lodash 4.17.20: prototype pollution", "minimist 1.2.5: prototype pollution"])]],
+    [5.5, [set("state", "state", "waiting"), set("state", "detail", "upgrade needs approval"),
+      { op: "insert_node", parent_id: "tile", before: "rescan", node: {
+        id: "upgrade", type: "approval", props: { title: "Upgrade lodash to 4.17.21?", command: "npm i lodash@4.17.21" },
+        actions: [
+          { on: "approve", action: { kind: "emit", event: "approve_upgrade", confirm: true } },
+          { on: "deny", action: { kind: "emit", event: "deny_upgrade" } },
+        ] } }]],
+  ],
+  "agent-migration": [
+    [1.5, [set("rate", "value", 3400), set("progress", "value", 0.3)]],
+    [3, [set("rate", "value", 2600), set("progress", "value", 0.55)]],
+    [4.5, [set("rate", "value", 4100), set("progress", "value", 0.8)]],
+    [6, [set("rate", "value", 0), set("state", "state", "failed"), set("state", "detail", "lock timeout on orders"),
+      { op: "move_node", node_id: "state", parent_id: "tile", after: "progress" }]],
+  ],
+};
+
+// ---------------------------------------------------------------------------
+// Rendering: DOM content per component (text only, never HTML from agents).
+// ---------------------------------------------------------------------------
+
+const h = (tag, attrs = {}, ...children) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") el.className = v; else if (k.startsWith("data-")) el.setAttribute(k, v); else el[k] = v;
+  }
+  // Agent props are untyped JSON: everything that is not a DOM node becomes
+  // text (never HTML), whatever type it arrives as.
+  for (const child of children.flat()) if (child != null) el.append(child instanceof Node ? child : String(child));
+  return el;
+};
+
+const isContainer = (node) => node.type === "column" || node.type === "row";
+const fmt = (v, target) => (Number.isInteger(target) ? Math.round(v).toLocaleString() : v.toFixed(2));
+
+/** The content element of a leaf node (same structure in both layers). */
+function content(node) {
+  const p = node.props ?? {};
+  switch (node.type) {
+    case "heading": return h("div", { class: "c heading" }, p.text);
+    case "text": case "markdown": return h("div", { class: `c ${p.tone ?? ""}` }, p.text);
+    case "status": return h("div", { class: "c" }, h("span", { class: "label" }, p.label, " "),
+      h("span", { class: `pill s-${p.state}` }, p.state), p.detail ? h("div", { class: "muted" }, p.detail) : null);
+    case "value": return h("div", { class: "c" }, h("div", { class: "label" }, p.label),
+      h("span", { class: "num" }, typeof p.value === "number" ? fmt(p.value, p.value) : String(p.value)), p.unit ? ` ${p.unit}` : null);
+    case "meter": case "progress": return h("div", { class: "c" },
+      h("div", { class: "label" }, p.label, " ", h("span", { class: "pct" })),
+      h("div", { class: "bar" }, h("div", { class: "fill" }), h("div", { class: "wave" })));
+    case "steps": return h("div", { class: "c" }, h("ul", { class: "steps" },
+      (p.steps ?? []).map((s) => h("li", {}, { done: "✓ ", running: "▸ ", failed: "✗ " }[s.state] ?? "· ", s.label))));
+    case "checklist": return h("div", { class: "c" }, p.title ? h("div", { class: "label" }, p.title) : null,
+      h("ul", { class: "checks" }, (p.items ?? []).map((i) => h("li", {}, i.done ? "☑ " : "☐ ", i.label))));
+    case "log": return h("div", { class: "c" }, p.title ? h("div", { class: "label" }, p.title) : null,
+      h("pre", { class: "log" }, (p.lines ?? []).slice(-6).join("\n")));
+    case "kv": return h("div", { class: "c" }, (p.rows ?? []).map((r) => h("div", {}, h("span", { class: "label" }, r.label, ": "), String(r.value))));
+    case "button": return h("div", { class: "c" }, h("button", { class: p.style ?? "secondary", "data-act": "press" }, p.label));
+    case "toggle": return h("div", { class: "c" }, h("label", {}, h("input", { type: "checkbox", checked: !!p.on, "data-act": "toggle" }), " ", p.label));
+    case "approval": return h("div", { class: "c approval" }, h("strong", {}, p.title),
+      p.detail ? h("div", { class: "muted" }, p.detail) : null, p.command ? h("code", {}, p.command) : null,
+      h("div", { class: "row gap-small" }, h("button", { class: "primary", "data-act": "approve" }, "Approve"),
+        h("button", { "data-act": "deny" }, "Deny")));
+    default: return h("div", { class: "c" }, h("span", { class: "label" }, node.type), " ", p.label ?? p.title ?? p.text ?? "");
+  }
+}
+
+/** The value range of a bar: meter `min`/`max` (default 0..100); progress is 0..1. */
+function range(node) {
+  const p = node.props ?? {};
+  if (node.type !== "meter") return [0, 1];
+  const lo = typeof p.min === "number" ? p.min : 0;
+  const hi = typeof p.max === "number" ? p.max : 100;
+  return [lo, hi];
+}
+
+/** Writes an animated value into one painted layer of `node`. */
+function fillLayer(layer, node, v, n) {
+  if (!node) return;
+  const fill = layer.querySelector(".fill");
+  if (fill) {
+    const [lo, hi] = range(node);
+    const raw = hi > lo ? (v.value - lo) / (hi - lo) : v.value >= hi ? 1 : 0;
+    const t = Math.min(Math.max(Number.isFinite(raw) ? raw : 0, 0), 1);
+    fill.style.width = `${t * 100}%`;
+    layer.querySelector(".pct").textContent = node.type === "meter" ? fmt(v.value, 1) : `${Math.round(t * 100)}%`;
+    const wave = layer.querySelector(".wave");
+    wave.style.opacity = n.wave_amplitude * 0.8;
+    wave.style.transform = `translateX(${(n.wave_phase / (2 * Math.PI)) * 20 - 20}px)`;
+    wave.style.width = `calc(${t * 100}% + 20px)`;
+  }
+  const num = layer.querySelector(".num");
+  if (num) num.textContent = fmt(v.value, v.target);
+}
+
+/** The measure tree: real flow layout of the current document. */
+function measureTree(node) {
+  if (isContainer(node)) {
+    const el = h("div", { class: `${node.type === "row" ? "row" : "col"} gap-${node.props?.gap ?? "medium"}`, "data-id": node.id });
+    for (const child of node.children ?? []) el.append(measureTree(child));
+    return el;
+  }
+  const el = content(node);
+  el.setAttribute("data-id", node.id);
+  return el;
+}
+
+function flatten(node, out = new Map()) {
+  out.set(node.id, node);
+  for (const child of node.children ?? []) flatten(child, out);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Tiles
+// ---------------------------------------------------------------------------
+
+const clock = () => performance.now() / 1000;
+const log = (line) => {
+  const events = document.getElementById("events");
+  if (events.dataset.used !== "1") { events.textContent = ""; events.dataset.used = "1"; }
+  events.textContent = line + "\n" + events.textContent;
+};
+
+class Tile {
+  constructor(motion, doc, grid) {
+    this.motion = motion;
+    this.initial = doc;
+    this.el = h("div", { class: "tile" });
+    this.measure = h("div", { class: "measure" });
+    this.paint = h("div", { class: "paint" });
+    this.el.append(this.measure, this.paint);
+    grid.append(this.el);
+    this.nodes = new Map(); // id -> last known node (without needing a round trip)
+    this.painted = new Map(); // id -> { el, cur, prev }
+    this.timers = [];
+    this.awake = true;
+    this.paint.addEventListener("pointerdown", (e) => this.pointerDown(e));
+    // A press ends wherever the pointer is released, or when it leaves the
+    // pressed control itself (a non-capturing listener on that element).
+    for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, () => this.release());
+    this.paint.addEventListener("click", (e) => this.click(e));
+    new ResizeObserver(() => this.relayout()).observe(this.el);
+  }
+
+  start() {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
+    this.pressed = null;
+    // On replay this diffs back to the initial document: added nodes exit,
+    // removed ones come back, values spring back.
+    const doc = structuredClone(this.initial);
+    this.apply(() => this.motion.update(doc));
+    for (const [at, ops] of scripts[doc.document_id] ?? []) {
+      this.timers.push(setTimeout(() => this.applyPatch(ops), at * 1000));
+    }
+  }
+
+  applyPatch(operations) {
+    const current = this.motion.document();
+    this.apply(() => this.motion.patch({
+      document_id: current.document_id, base_revision: current.revision,
+      transaction_id: `demo-${current.revision}`, operations,
+    }));
+  }
+
+  /** Runs an update/patch/interaction, then re-lays out and redraws content. */
+  apply(change) {
+    let result;
+    try { result = change(); } catch (e) { log(`error: ${e.message}`); return; }
+    this.doc = this.motion.document();
+    this.current = flatten(this.doc.root);
+    for (const [id, node] of this.current) this.nodes.set(id, node);
+    this.measure.replaceChildren(measureTree(this.doc.root));
+    this.relayout();
+    for (const [id, node] of this.current) this.paintNode(id, node, result?.instant?.some(([i]) => i === id));
+    this.awake = true;
+    return result;
+  }
+
+  relayout() {
+    const origin = this.measure.getBoundingClientRect();
+    for (const el of this.measure.querySelectorAll("[data-id]")) {
+      const r = el.getBoundingClientRect();
+      this.motion.layout(el.dataset.id, { x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height });
+    }
+    this.awake = true;
+  }
+
+  /** Creates or refreshes a painted node's content. */
+  paintNode(id, node, swapped) {
+    let p = this.painted.get(id);
+    if (!p) {
+      p = { el: h("div", { class: "node", "data-node": id }), cur: h("div", { class: "layer" }), prev: h("div", { class: "layer" }) };
+      p.el.append(p.prev, p.cur);
+      this.painted.set(id, p);
+    }
+    p.el.className = `node ${isContainer(node) ? "container" : ""} ${isContainer(node) && id !== this.doc?.root.id ? "nested" : ""}`;
+    if (swapped) {
+      const before = this.motion.node(id, { previous: true });
+      p.prevNode = before;
+      p.prev.replaceChildren(before && !isContainer(before) ? content(before) : "");
+    }
+    p.cur.replaceChildren(isContainer(node) ? "" : content(node));
+    p.node = node;
+  }
+
+  draw(time) {
+    if (!this.awake) return;
+    const frame = this.motion.tick(time);
+    this.awake = frame.needs_frame;
+    const seen = new Set();
+    const order = frame.nodes.map((n) => n.id).join("\n");
+    const reorder = order !== this.order;
+    this.order = order;
+    for (const n of frame.nodes) {
+      seen.add(n.id);
+      let p = this.painted.get(n.id);
+      if (!p) { this.paintNode(n.id, this.nodes.get(n.id) ?? this.motion.node(n.id)); p = this.painted.get(n.id); }
+      if (reorder || p.el.parentNode !== this.paint) this.paint.append(p.el); // document order
+      const b = n.bounds;
+      if (!b || n.waiting) { p.el.style.visibility = "hidden"; continue; }
+      const s = p.el.style;
+      s.visibility = "visible";
+      s.width = `${b.width}px`;
+      s.height = `${b.height}px`;
+      // Press squish is applied to the pressed control's box below, not as
+      // a scale here, so text never stretches.
+      s.transform = `translate(${b.x + n.translate.x}px, ${b.y + n.translate.y}px) scale(${n.scale})`;
+      // Reduced motion: long moves jump and fade in at the new place.
+      s.opacity = n.opacity * n.crossfade;
+      // Reduced motion: a one-shot completion highlight instead of a pop.
+      s.boxShadow = n.highlight > 0.001 ? `0 0 0 3px rgba(71,103,214,${0.6 * n.highlight})` : "";
+      this.pressBox(p, n);
+      s.borderRadius = `${n.corner_radius}px`;
+      s.pointerEvents = n.exiting ? "none" : "";
+      p.cur.style.opacity = n.content_opacity * n.swap;
+      p.prev.style.opacity = n.content_opacity * (1 - n.swap);
+      // Animated numbers: progress / meter fill and value counters, in both
+      // cross-fade layers (each with its own node's range).
+      const v = n.values.value;
+      if (v) {
+        fillLayer(p.cur, p.node, v, n);
+        if (n.swap < 1) fillLayer(p.prev, p.prevNode, v, n);
+      }
+    }
+    for (const [id, p] of this.painted) {
+      if (!seen.has(id)) { p.el.remove(); this.painted.delete(id); this.nodes.delete(id); }
+    }
+  }
+
+  /** Applies the press squish as a size change of the pressed control. */
+  pressBox(p, n) {
+    const el = p.pressEl;
+    if (!el) return;
+    const sx = n.press_scale.x - 1, sy = n.press_scale.y - 1;
+    if (Math.abs(sx) < 1e-4 && Math.abs(sy) < 1e-4 && !n.press) {
+      el.style.removeProperty("--px"); el.style.removeProperty("--py");
+      if (this.pressed !== n.id) p.pressEl = null;
+      return;
+    }
+    p.pressBase ??= { w: el.offsetWidth, h: el.offsetHeight };
+    el.style.setProperty("--px", `${(sx * p.pressBase.w) / 2}px`);
+    el.style.setProperty("--py", `${(sy * p.pressBase.h) / 2}px`);
+  }
+
+  pointerDown(e) {
+    const target = e.target.closest?.("[data-act]");
+    const id = target?.closest("[data-node]")?.dataset.node;
+    if (!id) return;
+    this.release();
+    this.pressed = id;
+    const p = this.painted.get(id);
+    if (p) { if (p.pressEl !== target) p.pressBase = null; p.pressEl = target; }
+    this.motion.press(id, true);
+    this.awake = true;
+    target.addEventListener("pointerleave", () => this.release(), { once: true });
+  }
+
+  release() {
+    if (!this.pressed) return;
+    this.motion.press(this.pressed, false); // false (not an error) if the node has gone
+    this.pressed = null;
+    this.awake = true;
+  }
+
+  click(e) {
+    const target = e.target.closest?.("[data-act]");
+    const id = target?.closest("[data-node]")?.dataset.node;
+    if (!id || !this.current?.has(id)) return;
+    const act = target.dataset.act;
+    const value = act === "toggle" ? target.checked : undefined;
+    const activation = this.apply(() => this.motion.interact(id, act, value));
+    if (activation) log(`${this.doc.document_id}: ${JSON.stringify(activation)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const status = document.getElementById("status");
+try {
+  const first = await WuiMotion.load(new URL("./weaver_genui_wasm.wasm", import.meta.url));
+  const grid = document.getElementById("grid");
+  const docs = [apiTests, bundle, audit, migration];
+  const tiles = docs.map((doc, i) => new Tile(i === 0 ? first : first.sibling(), doc, grid));
+  // Follow the system's reduced-motion setting until the user picks one.
+  const policy = document.getElementById("policy");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const setPolicy = (value) => { policy.value = value; tiles.forEach((tile) => { tile.motion.setPolicy(value); tile.awake = true; }); };
+  let policyChosen = false;
+  if (reduce.matches) setPolicy("reduced");
+  reduce.addEventListener("change", () => { if (!policyChosen) setPolicy(reduce.matches ? "reduced" : "full"); });
+  policy.onchange = (e) => { policyChosen = true; setPolicy(e.target.value); };
+  document.getElementById("scheme").onchange = (e) => tiles.forEach((tile) => {
+    const follow = e.target.value === "document";
+    tile.motion.followDocument(follow);
+    if (!follow) tile.motion.setScheme(e.target.value);
+    tile.awake = true;
+  });
+  // Global pause (WCAG 2.2.2): waves stop and live values snap; presses and
+  // entrances still animate.
+  const pause = document.getElementById("pause");
+  let paused = false;
+  pause.onclick = () => {
+    paused = !paused;
+    pause.textContent = paused ? "Resume live motion" : "Pause live motion";
+    pause.setAttribute("aria-pressed", String(paused));
+    status.textContent = paused ? "live motion paused: values jump to their latest reading" : "running";
+    status.classList.toggle("paused", paused);
+    tiles.forEach((tile) => { tile.motion.setPaused(paused); tile.awake = true; });
+  };
+  tiles.forEach((tile) => tile.start());
+  status.textContent = "running";
+  document.getElementById("replay").onclick = () => tiles.forEach((tile) => tile.start());
+  const loop = () => { const t = clock(); for (const tile of tiles) tile.draw(t); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+} catch (e) {
+  status.textContent = `failed: ${e.message}`;
+  console.error(e);
+}
+</script>
+</body>
+</html>

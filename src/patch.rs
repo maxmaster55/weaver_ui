@@ -567,7 +567,8 @@ fn parse_op(value: &Json) -> Result<Op> {
 ///
 /// `/props/title` sets the `title` prop. `/props/a/b` sets `a.b`, creating
 /// intermediate objects. `/props`, `/bind` and `/actions` replace the whole
-/// section; `null` clears `/bind` and `/actions`. `/emphasis` sets the
+/// section; `null` clears `/bind` and `/actions`, and removes a key inside
+/// `props` or `bind`. `/emphasis` sets the
 /// node's emphasis (`null` resets it to normal). A path that does not start with a known section is
 /// read as a path inside `props`.
 pub fn set_node_property(node: &mut Node, path: &str, value: Json) -> Result<()> {
@@ -634,8 +635,13 @@ fn set_in_object(fields: &mut Vec<(String, Json)>, segments: &[&str], value: Jso
         return Err(Error::BadPatch("a property path must not be empty".into()));
     };
     if rest.is_empty() {
-        match fields.iter_mut().find(|(k, _)| k == first) {
-            Some(slot) => slot.1 = value,
+        match fields.iter_mut().position(|(k, _)| k == first) {
+            // `null` removes the key, so an optional prop can be cleared.
+            Some(i) if value == Json::Null => {
+                fields.remove(i);
+            }
+            Some(i) => fields[i].1 = value,
+            None if value == Json::Null => {}
             None => fields.push((first.to_string(), value)),
         }
         return Ok(());

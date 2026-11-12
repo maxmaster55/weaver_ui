@@ -1,0 +1,2 @@
+# The built module, copied next to demo.html to serve it.
+/weaver_genui_wasm.wasm

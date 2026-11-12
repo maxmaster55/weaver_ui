@@ -1,0 +1,62 @@
+{
+  "version": "1.0",
+  "document_id": "agent-api-tests",
+  "revision": 1,
+  "profile": "desktop",
+  "motion": "calm",
+  "root": {
+    "id": "tile",
+    "type": "column",
+    "props": { "gap": "medium" },
+    "children": [
+      { "id": "heading", "type": "heading", "props": { "text": "Run the API test suite" } },
+      {
+        "id": "state",
+        "type": "status",
+        "props": { "label": "Agent", "state": "running", "detail": "cargo test --workspace" }
+      },
+      { "id": "progress", "type": "progress", "props": { "label": "Tests", "value": 0.42, "eta_s": 95 } },
+      {
+        "id": "counts",
+        "type": "row",
+        "props": { "gap": "small" },
+        "children": [
+          { "id": "passed", "type": "value", "props": { "label": "Passed", "value": 214 } },
+          { "id": "failed", "type": "value", "props": { "label": "Failed", "value": 0 }, "emphasis": "low" }
+        ]
+      },
+      {
+        "id": "plan",
+        "type": "steps",
+        "props": {
+          "steps": [
+            { "label": "Build workspace", "state": "done" },
+            { "label": "Unit tests", "state": "running" },
+            { "label": "Integration tests", "state": "pending" },
+            { "label": "Summarise failures", "state": "pending" }
+          ]
+        }
+      },
+      {
+        "id": "output",
+        "type": "log",
+        "props": {
+          "title": "Output",
+          "lines": [
+            "   Compiling api v0.4.1",
+            "    Finished `test` profile in 41.2s",
+            "     Running unittests src/lib.rs",
+            "test auth::rejects_expired_token ... ok",
+            "test auth::refreshes_session ... ok"
+          ]
+        }
+      },
+      {
+        "id": "stop",
+        "type": "button",
+        "props": { "label": "Stop run", "style": "danger" },
+        "actions": [{ "on": "press", "action": { "kind": "emit", "event": "stop", "confirm": true } }]
+      }
+    ]
+  }
+}
