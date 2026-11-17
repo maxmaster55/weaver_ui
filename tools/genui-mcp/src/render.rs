@@ -821,7 +821,7 @@ impl View {
             .frame(egui::Frame::none().fill(t.bg).inner_margin(MARGIN))
             .show(ctx, |ui| {
                 let area = ui.max_rect();
-                let Some(doc) = m.doc.as_ref() else {
+                let Some(doc) = m.shown.as_ref() else {
                     ui.label(egui::RichText::new("waiting for a document…").color(t.soft));
                     return;
                 };

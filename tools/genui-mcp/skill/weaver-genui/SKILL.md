@@ -56,6 +56,7 @@ claiming a window is open. Continue with normal progress messages.
 | `genui_patch_window(window_id, operations)` | Change it. All operations apply or none. |
 | `genui_set_document(window_id, document)` | Replace everything (nodes with the same id animate from their old state). |
 | `genui_get_events(window_id, wait_seconds?)` | Read clicks. `wait_seconds` (max 120) blocks until one arrives. |
+| `genui_watch(window_id, sources)` | Link live values once: the window tails files itself (see Live values). |
 | `genui_list_windows()` | Find windows, including ones from earlier sessions. |
 | `genui_close_window(window_id)` | Close one. |
 | `genui_catalog()` | Full component reference, if the summary below is not enough. |
@@ -111,6 +112,31 @@ Leaves (req = required):
 - Every required prop present with the right type; unknown props and
   component types are rejected.
 - `state` values must come from the lists above (no `stopped`, `paused`).
+
+## Live values (no polling)
+
+For anything that changes on its own (training loss, a download, a build
+counter), do not patch in a loop. Bind props to a source id and call
+`genui_watch` once; the window reads the file and animates by itself:
+
+```json
+{"id": "loss", "type": "value", "props": {"label": "loss"}, "bind": {"value": "loss"}}
+{"id": "curve", "type": "chart", "props": {"kind": "area", "series": []}, "bind": {"series": "loss"}}
+{"id": "dl", "type": "progress", "props": {"label": "download"}, "bind": {"value": "dl"}}
+```
+
+```json
+genui_watch("train", {"loss": {"file": "/abs/train.log", "regex": "loss ([0-9.]+)"},
+                      "dl": {"file": "/abs/curl.log", "regex": "([0-9.]+)%", "scale": 0.01}})
+```
+
+- Each new match's first capture group is a reading. Number props get the
+  latest number × `scale`; `series` gets the last `history` points (default
+  64); text props (`text`, `detail`, `label`, `title`) get the capture as text.
+- Lines ending in `\r` count, so progress bars that redraw one line work.
+- `every_ms` 100..60000 (default 500). `null` removes a source. Absolute paths only.
+- Numbers, meters, gauges and progress bars spring to each new value; charts
+  crossfade to the new curve.
 
 ## Patches
 

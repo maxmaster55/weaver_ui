@@ -5,6 +5,7 @@
 //! - `{"op":"patch","operations":[..],"base_revision":n?}` -> `{"ok":true,"revision":n}`
 //! - `{"op":"events","wait_ms":n?}` -> `{"ok":true,"events":[..],"closed":bool}`
 //! - `{"op":"info"}` -> `{"ok":true,"title":..,"revision":..,"pid":..}`
+//! - `{"op":"watch","sources":{id: {file, regex, every_ms?, scale?, history?} | null}}` -> `{"ok":true,"sources":n}`
 //! - `{"op":"close"}` -> `{"ok":true}`
 //!
 //! Usage: weaver-genui-view --id ID [--title T] [--width W] [--height H]
@@ -71,6 +72,13 @@ fn handle(shared: &Shared, req: &Value) -> Value {
             }
             let events: Vec<Value> = m.events.drain(..).collect();
             json!({ "ok": true, "events": events, "closed": m.closed })
+        }
+        "watch" => {
+            let sources = req.get("sources").cloned().unwrap_or(Value::Null);
+            match lock.lock().unwrap().watch(&sources) {
+                Ok(n) => json!({ "ok": true, "sources": n }),
+                Err(e) => fail(e),
+            }
         }
         "info" => {
             let m = lock.lock().unwrap();
@@ -221,6 +229,20 @@ fn main() {
                     open.fetch_sub(1, Ordering::SeqCst);
                 });
             }
+        });
+    }
+
+    // Live sources: read them here, off the UI thread, so a hidden window
+    // stays current and the agent never has to poll.
+    {
+        let shared = shared.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let mut m = shared.0.lock().unwrap();
+            if m.closed {
+                break;
+            }
+            m.poll_sources();
         });
     }
 

@@ -131,6 +131,22 @@ fn tools() -> Value {
             },
         },
         {
+            "name": "genui_watch",
+            "description": "Link live values to a window once, instead of patching on every change. Each source tails a file and keeps the first capture group of every new match of its regex. Bind props to a source id in the document: \"bind\": {\"value\": \"loss\"} (value, meter, gauge, progress: latest number x scale), {\"series\": \"loss\"} (chart: recent history), {\"detail\": \"step\"} (text props: latest capture as text). The window updates and animates by itself until the source is removed (null) or the window closes. Example: {\"loss\": {\"file\": \"/abs/train.log\", \"regex\": \"loss ([0-9.]+)\"}, \"dl\": {\"file\": \"/abs/curl.log\", \"regex\": \"([0-9.]+)%\", \"scale\": 0.01}}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "window_id": id,
+                    "sources": {
+                        "type": "object",
+                        "description": "source id -> {file (absolute path), regex (with one capture group), every_ms (100..60000, default 500), scale (default 1), history (2..128 points, default 64)}, or null to remove it",
+                        "additionalProperties": { "type": ["object", "null"] },
+                    },
+                },
+                "required": ["window_id", "sources"],
+            },
+        },
+        {
             "name": "genui_list_windows",
             "description": "List the open weaver-genui windows (from any agent session) with title and revision.",
             "inputSchema": { "type": "object", "properties": {} },
@@ -300,6 +316,12 @@ fn call(name: &str, args: &Value) -> ToolResult {
             }
             let reply = request(&id, &req, Duration::from_secs(5))?;
             Ok(json!({ "window_id": id, "revision": reply["revision"] }))
+        }
+        "genui_watch" => {
+            let id = window_arg(args)?;
+            let req = json!({ "op": "watch", "sources": args.get("sources").cloned().unwrap_or(Value::Null) });
+            let reply = request(&id, &req, Duration::from_secs(5))?;
+            Ok(json!({ "window_id": id, "sources": reply["sources"] }))
         }
         "genui_set_document" => {
             let id = window_arg(args)?;

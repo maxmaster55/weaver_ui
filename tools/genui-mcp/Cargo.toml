@@ -23,5 +23,6 @@ eframe = { version = "=0.28.1", default-features = false, features = ["glow", "w
 serde_json = "1"
 # Charts and gauges: weaver-charts draws them as SVG, resvg rasterises them.
 weaver-charts = { git = "https://github.com/maxmaster55/weaver-charts" }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
 resvg = { version = "0.45", default-features = false, features = ["text"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }

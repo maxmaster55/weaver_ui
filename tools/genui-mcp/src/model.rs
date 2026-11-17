@@ -20,6 +20,10 @@ pub struct Model {
     pub title: String,
     pub start: Instant,
     pub doc: Option<Document>,
+    /// What the window draws: `doc` with props bound to live sources filled.
+    pub shown: Option<Document>,
+    /// Live sources (genui_watch).
+    pub watch: crate::watch::Watch,
     /// Also keeps the nodes it draws, exiting ones included.
     pub motion: TileMotion,
     pub events: VecDeque<Value>,
@@ -40,6 +44,8 @@ impl Model {
             title,
             start: Instant::now(),
             doc: None,
+            shown: None,
+            watch: Default::default(),
             motion: TileMotion::default(),
             events: VecDeque::new(),
             closed: false,
@@ -54,11 +60,27 @@ impl Model {
 
     fn changed(&mut self) {
         let now = self.now();
-        if let Some(doc) = &self.doc {
+        self.shown = self.doc.as_ref().map(|d| self.watch.fill(d));
+        if let Some(doc) = &self.shown {
             self.motion.update(doc, now);
         }
         if let Some(ctx) = &self.repaint {
             ctx.request_repaint();
+        }
+    }
+
+    /// Sets live sources (see [`crate::watch`]). Returns how many are active.
+    pub fn watch(&mut self, sources: &Value) -> Result<usize, String> {
+        let n = self.watch.set(sources)?;
+        self.watch.poll();
+        self.changed();
+        Ok(n)
+    }
+
+    /// Reads due live sources; redraws when a reading changed.
+    pub fn poll_sources(&mut self) {
+        if !self.watch.is_empty() && self.watch.poll() {
+            self.changed();
         }
     }
 
