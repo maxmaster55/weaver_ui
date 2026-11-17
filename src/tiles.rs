@@ -44,6 +44,8 @@ pub const MAX_TABLE_ROWS: usize = 100;
 pub const MAX_TABLE_COLUMNS: usize = 12;
 /// The most points in a `chart` series.
 pub const MAX_SERIES_POINTS: usize = 128;
+/// The most boxes in a `diagram`.
+pub const MAX_DIAGRAM_NODES: usize = 12;
 /// The largest `progress.eta_s`, in seconds (one year).
 pub const MAX_ETA_S: f64 = 31_536_000.0;
 /// The longest node id, event name or signal id, in bytes.
@@ -65,6 +67,10 @@ pub const STATUS_STATES: &[&str] = &["idle", "running", "waiting", "attention", 
 pub const STEP_STATES: &[&str] = &["pending", "running", "done", "failed", "skipped"];
 /// `button.style` values. `danger` buttons must confirm.
 pub const BUTTON_STYLES: &[&str] = &["primary", "secondary", "danger"];
+/// Chart kinds (drawn with weaver-charts). `line` is the default.
+pub const CHART_KINDS: &[&str] = &["line", "area", "bar", "donut"];
+/// Which way a `diagram` flows.
+pub const DIAGRAM_DIRECTIONS: &[&str] = &["right", "down"];
 
 /// The type of one prop value.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -402,9 +408,37 @@ pub const TILES: &[TileSpec] = &[
             opt("label", FieldType::Text),
             req("series", FieldType::NumberList(MAX_SERIES_POINTS)),
             opt("unit", FieldType::Text),
+            opt("kind", FieldType::Enum(CHART_KINDS)),
+            opt("labels", FieldType::TextList(MAX_SERIES_POINTS)),
         ],
         NONE,
-        "series may be bound to a Series signal instead of given literally.",
+        "kind defaults to line; labels name the points (bars, donut slices). series may be bound to a Series signal instead of given literally.",
+    ),
+    tile(
+        "gauge",
+        Kind::ArcMeter,
+        false,
+        &[
+            req("label", FieldType::Text),
+            req("value", FieldType::Number),
+            opt("min", FieldType::Number),
+            opt("max", FieldType::Number),
+            opt("unit", FieldType::Text),
+        ],
+        NONE,
+        "A round 270-degree meter. min defaults to 0 and max to 100; min must be below max.",
+    ),
+    tile(
+        "diagram",
+        Kind::Diagram,
+        false,
+        &[
+            req("nodes", FieldType::TextList(MAX_DIAGRAM_NODES)),
+            opt("direction", FieldType::Enum(DIAGRAM_DIRECTIONS)),
+            opt("title", FieldType::Text),
+        ],
+        NONE,
+        "Boxes joined by arrows, in order: a flow or pipeline. direction defaults to right.",
     ),
     tile(
         "button",
@@ -445,6 +479,8 @@ const CROSS_CHECKED: &[(&str, &str)] = &[
     ("button", "style"),
     ("meter", "min"),
     ("meter", "max"),
+    ("gauge", "min"),
+    ("gauge", "max"),
     ("table", "columns"),
     ("table", "rows"),
 ];
@@ -739,7 +775,7 @@ fn check_rules(node: &Node, spec: &TileSpec) -> std::result::Result<(), String> 
                 return Err("an approval needs an emit action on \"deny\"".into());
             }
         }
-        Kind::Meter => {
+        Kind::Meter | Kind::ArcMeter => {
             let min = props.get("min").and_then(Json::as_f64).unwrap_or(0.0);
             let max = props.get("max").and_then(Json::as_f64).unwrap_or(100.0);
             if min >= max {
@@ -1036,6 +1072,19 @@ mod tests {
         let mut root = String::new();
         write_json(&d.root.to_json(), &mut root);
         assert_eq!(doc(&root).unwrap().root, d.root);
+    }
+
+    #[test]
+    fn accepts_charts_gauges_and_diagrams() {
+        doc(r#"{"id":"root","type":"column","children":[
+            {"id":"b","type":"chart","props":{"kind":"bar","series":[1,2],"labels":["a","b"]}},
+            {"id":"d","type":"chart","props":{"kind":"donut","series":[3,4]}},
+            {"id":"g","type":"gauge","props":{"label":"cpu","value":40,"unit":"%"}},
+            {"id":"f","type":"diagram","props":{"nodes":["a","b","c"],"direction":"down"}}]}"#)
+        .unwrap();
+        assert!(err(r#"{"id":"c","type":"chart","props":{"kind":"pie","series":[1]}}"#).contains("kind"));
+        assert!(err(r#"{"id":"g","type":"gauge","props":{"label":"x","value":1,"min":5,"max":5}}"#).contains("below max"));
+        assert!(err(r#"{"id":"f","type":"diagram","props":{"nodes":["a"],"direction":"up"}}"#).contains("direction"));
     }
 
     #[test]

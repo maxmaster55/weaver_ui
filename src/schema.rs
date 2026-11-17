@@ -148,6 +148,7 @@ pub fn describe(kind: Kind) -> &'static str {
         Kind::Checklist => "items with a done mark",
         Kind::Steps => "a plan of steps, each with a state",
         Kind::Approval => "a request for the user's approval",
+        Kind::Diagram => "boxes joined by arrows",
         Kind::Unknown => "a custom component",
     }
 }

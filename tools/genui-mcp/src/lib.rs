@@ -8,6 +8,7 @@
 
 pub mod model;
 pub mod render;
+pub mod svg;
 pub mod theme;
 
 use serde_json::{json, Value};

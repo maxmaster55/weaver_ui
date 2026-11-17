@@ -82,6 +82,8 @@ pub enum Kind {
     Steps,
     /// A request for the user's approval (agent tiles).
     Approval,
+    /// Boxes joined by arrows (agent tiles).
+    Diagram,
     /// A component with no built-in behaviour.
     Unknown,
 }

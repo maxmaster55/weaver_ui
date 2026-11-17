@@ -51,12 +51,75 @@ enum Item {
     Fill(ERect, Color32, f32),
     /// Track rect, filled fraction, colour, indeterminate.
     Bar(ERect, f32, Color32, bool),
-    /// A polyline in a box: points as 0..1 fractions.
-    Line(ERect, Vec<(f32, f32)>, Color32),
     /// A control: box, action, label, style.
     Button(ERect, &'static str, Arc<Galley>, &'static str),
     /// A switch: box, on.
     Switch(ERect, bool),
+    /// A weaver-charts SVG, rasterised (and cached) at draw time.
+    Svg(ERect, Arc<String>),
+    /// A stroked polyline in leaf coordinates.
+    Seg(Vec<Pos2>, Color32, f32),
+    /// A filled triangle (arrow heads).
+    Tri([Pos2; 3], Color32),
+    /// An outlined, filled box: rect, fill, outline.
+    Frame(ERect, Color32, Color32),
+}
+
+fn hex(c: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+}
+
+/// The system theme as a weaver-charts theme: transparent background, theme
+/// colours for grid, labels and series, and the font the SVG raster loads.
+fn chart_theme(t: &Theme) -> weaver_charts::Theme {
+    weaver_charts::Theme {
+        background: None,
+        grid: hex(t.line),
+        axis: hex(t.line),
+        label: hex(t.soft),
+        track: hex(t.raised),
+        value: hex(t.text),
+        series: [t.accent, t.ok, t.attention, t.working, t.fault, t.soft].iter().map(|c| hex(*c)).collect(),
+        font: crate::svg::family(t),
+    }
+}
+
+fn chart_svg(cx: &Cx, node: &Node, w: f32, h: f32, value: f64) -> String {
+    let series: Vec<f64> = prop(node, "series")
+        .and_then(Json::as_arr)
+        .map(|a| a.iter().filter_map(Json::as_f64).filter(|v| v.is_finite()).collect())
+        .unwrap_or_default();
+    let labels: Vec<String> = prop(node, "labels")
+        .and_then(Json::as_arr)
+        .map(|a| a.iter().map(scalar).collect())
+        .unwrap_or_default();
+    let name = prop_str(node, "label").to_owned();
+    let chart = match (node.type_id.as_str(), prop_str(node, "kind")) {
+        ("gauge", _) => {
+            let mut c = weaver_charts::Chart::gauge(value, prop_num(node, "min").unwrap_or(0.0), prop_num(node, "max").unwrap_or(100.0))
+                .unit(prop_str(node, "unit"));
+            if !name.is_empty() {
+                c = c.labels([name]);
+            }
+            c
+        }
+        (_, "donut") => {
+            let mut c = weaver_charts::Chart::donut();
+            for (i, v) in series.iter().enumerate() {
+                c = c.slice(labels.get(i).cloned().unwrap_or_else(|| format!("{}", i + 1)), *v);
+            }
+            c
+        }
+        (_, kind) => {
+            let base = match kind {
+                "bar" => weaver_charts::Chart::bar(),
+                "area" => weaver_charts::Chart::area(),
+                _ => weaver_charts::Chart::line(),
+            };
+            base.series(name, series).labels(labels).legend(false).smooth(cx.t.radius > 0.0)
+        }
+    };
+    chart.size(w.max(1.0) as f64, h.max(1.0) as f64).to_svg_with(&chart_theme(cx.t))
 }
 
 fn prop<'a>(node: &'a Node, key: &str) -> Option<&'a Json> {
@@ -444,48 +507,60 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                 y += h + 4.0;
             }
         }
-        "chart" => {
-            let series: Vec<f64> = prop(node, "series")
-                .and_then(Json::as_arr)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Json::as_f64)
-                        .filter(|v| v.is_finite())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let unit = prop_str(node, "unit");
-            if let Some(last) = series.last() {
-                let r = cx.text(
-                    format!("{} {unit}", fmt_value(*last, *last)),
-                    12.0,
-                    cx.t.text,
-                    f32::INFINITY,
-                );
-                items.push(Item::Text(Pos2::new(x + cw - r.size().x, y), r));
+        "chart" | "gauge" => {
+            let gauge = node.type_id == "gauge";
+            if !gauge && prop_str(node, "kind") != "donut" {
+                // Header: label on the left, the latest value on the right (trends only).
+                let series = prop(node, "series").and_then(Json::as_arr).filter(|_| prop_str(node, "kind") != "bar");
+                if let Some(last) = series.and_then(|a| a.iter().rev().find_map(Json::as_f64)) {
+                    let r = cx.text(format!("{} {}", fmt_value(last, last), prop_str(node, "unit")), 12.0, cx.t.text, f32::INFINITY);
+                    items.push(Item::Text(Pos2::new(x + cw - r.size().x, y), r));
+                }
+                put(&mut items, &mut y, x, cx.text(prop_str(node, "label"), 12.0, cx.t.soft, cw - 80.0), 2.0);
             }
-            put(
-                &mut items,
-                &mut y,
-                x,
-                cx.text(prop_str(node, "label"), 12.0, cx.t.soft, cw - 80.0),
-                4.0,
-            );
-            let r = ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, 54.0));
-            items.push(Item::Fill(r, cx.t.inset, 5.0));
-            if series.len() >= 2 {
-                let lo = series.iter().copied().fold(f64::INFINITY, f64::min);
-                let hi = series.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let span = if hi > lo { hi - lo } else { 1.0 };
-                let n = (series.len() - 1) as f64;
-                let pts = series
-                    .iter()
-                    .enumerate()
-                    .map(|(i, v)| ((i as f64 / n) as f32, (1.0 - (v - lo) / span) as f32))
-                    .collect();
-                items.push(Item::Line(r.shrink(6.0), pts, cx.t.accent));
+            let h = if gauge { 130.0 } else { 150.0 };
+            let svg = chart_svg(cx, node, cw, h, num_value().0);
+            items.push(Item::Svg(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, h)), Arc::new(svg)));
+            y += h;
+        }
+        "diagram" => {
+            title(&mut items, &mut y, "title");
+            let nodes: Vec<String> = prop(node, "nodes").and_then(Json::as_arr).map(|a| a.iter().map(scalar).collect()).unwrap_or_default();
+            let n = nodes.len().max(1) as f32;
+            let gap = 26.0;
+            let bw = (cw - (n - 1.0) * gap) / n;
+            let across = prop_str(node, "direction") != "down" && bw >= 64.0;
+            let ink = cx.t.soft;
+            if across {
+                let gs: Vec<_> = nodes.iter().map(|t| cx.text(t.clone(), 13.0, cx.t.text, bw - 12.0)).collect();
+                let bh = gs.iter().map(|g| g.size().y).fold(0.0, f32::max) + 16.0;
+                for (i, g) in gs.into_iter().enumerate() {
+                    let bx = x + i as f32 * (bw + gap);
+                    items.push(Item::Frame(ERect::from_min_size(Pos2::new(bx, y), EVec2::new(bw, bh)), cx.t.raised, cx.t.line));
+                    items.push(Item::Text(Pos2::new(bx + (bw - g.size().x) / 2.0, y + (bh - g.size().y) / 2.0), g));
+                    if i > 0 {
+                        let my = y + bh / 2.0;
+                        let (x0, x1) = (bx - gap + 3.0, bx - 3.0);
+                        items.push(Item::Seg(vec![Pos2::new(x0, my), Pos2::new(x1 - 6.0, my)], ink, 1.5));
+                        items.push(Item::Tri([Pos2::new(x1, my), Pos2::new(x1 - 7.0, my - 4.5), Pos2::new(x1 - 7.0, my + 4.5)], ink));
+                    }
+                }
+                y += bh;
+            } else {
+                for (i, t) in nodes.iter().enumerate() {
+                    if i > 0 {
+                        let mx = x + cw / 2.0;
+                        items.push(Item::Seg(vec![Pos2::new(mx, y + 3.0), Pos2::new(mx, y + 13.0)], ink, 1.5));
+                        items.push(Item::Tri([Pos2::new(mx, y + 19.0), Pos2::new(mx - 4.5, y + 12.0), Pos2::new(mx + 4.5, y + 12.0)], ink));
+                        y += 22.0;
+                    }
+                    let g = cx.text(t.clone(), 13.0, cx.t.text, cw - 16.0);
+                    let bh = g.size().y + 14.0;
+                    items.push(Item::Frame(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, bh)), cx.t.raised, cx.t.line));
+                    items.push(Item::Text(Pos2::new(x + (cw - g.size().x) / 2.0, y + 7.0), g));
+                    y += bh;
+                }
             }
-            y += 54.0;
         }
         "button" => {
             let style = match prop_str(node, "style") {
@@ -694,6 +769,8 @@ pub struct View {
     pub theme: Theme,
     styled: bool,
     checked_at: f64,
+    /// Rasterised chart SVGs.
+    raster: crate::svg::Raster,
 }
 
 impl View {
@@ -1021,19 +1098,6 @@ impl View {
                         color.gamma_multiply(alpha),
                     );
                 }
-                Item::Line(r, pts, color) => {
-                    let r = maprect(*r);
-                    let points: Vec<Pos2> = pts
-                        .iter()
-                        .map(|(fx, fy)| {
-                            Pos2::new(r.min.x + fx * r.width(), r.min.y + fy * r.height())
-                        })
-                        .collect();
-                    painter.add(egui::Shape::line(
-                        points,
-                        Stroke::new(1.6_f32, color.gamma_multiply(alpha)),
-                    ));
-                }
                 Item::Bar(r, frac, color, indeterminate) => {
                     let r = maprect(*r);
                     painter.rect_filled(r, 4.0 * t.radius, t.raised.gamma_multiply(alpha));
@@ -1067,6 +1131,39 @@ impl View {
                             x += 20.0;
                         }
                     }
+                }
+                Item::Svg(r, svg) => {
+                    let r = maprect(*r);
+                    if let Some(tex) = self.raster.texture(painter.ctx(), svg, r.size(), &self.theme) {
+                        painter.image(
+                            tex,
+                            r,
+                            ERect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            Color32::WHITE.gamma_multiply(alpha),
+                        );
+                    }
+                }
+                Item::Seg(pts, color, width) => {
+                    painter.add(egui::Shape::line(
+                        pts.iter().map(|p| map(*p)).collect(),
+                        Stroke::new(*width, color.gamma_multiply(alpha)),
+                    ));
+                }
+                Item::Tri(pts, color) => {
+                    painter.add(egui::Shape::convex_polygon(
+                        pts.iter().map(|p| map(*p)).collect(),
+                        color.gamma_multiply(alpha),
+                        Stroke::NONE,
+                    ));
+                }
+                Item::Frame(r, fill, line) => {
+                    let r = maprect(*r);
+                    painter.rect(
+                        r,
+                        6.0 * t.radius,
+                        fill.gamma_multiply(alpha),
+                        Stroke::new(t.border.max(1.0), line.gamma_multiply(alpha)),
+                    );
                 }
                 Item::Switch(r, on) => {
                     let r = maprect(*r);

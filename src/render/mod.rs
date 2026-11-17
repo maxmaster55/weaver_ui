@@ -1448,7 +1448,8 @@ fn paint_node(
         | Kind::Log
         | Kind::Checklist
         | Kind::Steps
-        | Kind::Approval => {}
+        | Kind::Approval
+        | Kind::Diagram => {}
     }
     if let Some(d) = drawing {
         d.close(svg, &prefix, &id, outline_radius(kind, r, t), r, t);

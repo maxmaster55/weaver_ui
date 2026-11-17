@@ -480,7 +480,8 @@ assert_eq!(doc.node("name").unwrap().str_prop("value"), Some(""));
 `Catalog::tiles()` is a closed, strictly typed component set for windows an
 agent opens and drives: `heading`, `text`, `markdown`, `diff`, `value`,
 `meter`, `progress`, `status`, `kv`, `table`, `log`, `checklist`, `steps`,
-`chart`, `button`, `toggle` and `approval`. A misspelt prop or a value of the
+`chart` (line, area, bar or donut, drawn with weaver-charts), `gauge`,
+`diagram` (boxes joined by arrows), `button`, `toggle` and `approval`. A misspelt prop or a value of the
 wrong type is an error that says what was expected, so a model can correct
 itself. Tile actions only `emit` events back to the agent, and
 `"confirm": true` makes the host ask the user first.

@@ -11,6 +11,21 @@ user answers through buttons and approvals that you read back as events.
 Windows follow the system theme (Noctalia palette, fonts, corners) and animate
 on their own: never try to animate by sending many small patches.
 
+## Rule: as simple as possible, straight to the point
+
+The user's standing rule for every window any agent makes:
+
+- Show only the answer. One heading that states it, then the fewest nodes that
+  support it: about 3-6 nodes, never a wall of text.
+- No paragraphs, no caveat blocks, no "what this means" essays. Short labels
+  and numbers. A `text` node is one sentence at most.
+- One table or one row of values, not both plus markdown.
+- Explanations belong in the terminal reply, not the window.
+- Prefer pictures to words: `chart` with `kind: "bar"` to compare items,
+  `kind: "donut"` for parts of a whole, `line`/`area` for anything over time,
+  `gauge` for one key reading, `diagram` for a flow or architecture, `steps`
+  for a plan. Use a table only when the numbers themselves are the point.
+
 ## When to open a window
 
 - A task with several steps or longer than a minute: open one **task window**
@@ -78,7 +93,9 @@ Leaves (req = required):
 | `log` | lines(req), title (the window shows the last 8 lines) |
 | `checklist` | items(req) = `[{"label", "done"}]`, title |
 | `steps` | steps(req) = `[{"label", "state": pending, running, done, failed or skipped}]` |
-| `chart` | series(req, numbers), label, unit |
+| `chart` | series(req, numbers), label, unit, kind = line, area, bar or donut, labels (bar and slice names) |
+| `gauge` | label(req), value(req), min, max, unit: a round meter |
+| `diagram` | nodes(req, texts), direction = right or down, title: boxes joined by arrows |
 | `button` | label(req), style = primary, secondary or danger; event `press` |
 | `toggle` | label(req), on; event `change` |
 | `approval` | title(req), detail, command; events `approve`, `deny` |
