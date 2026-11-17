@@ -80,6 +80,7 @@ fn handle(shared: &Shared, req: &Value) -> Value {
                 "revision": m.revision(),
                 "document_id": m.doc.as_ref().map(|d| d.document_id.clone()),
                 "pending_events": m.events.len(),
+                "ready": m.repaint.is_some(),
                 "pid": std::process::id(),
             })
         }

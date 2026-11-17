@@ -23,6 +23,16 @@ on their own: never try to animate by sending many small patches.
 One window per task. Reuse it (patch or `genui_set_document`); do not open a
 new window for every update. Do not open windows for one-line answers.
 
+After opening, call `genui_list_windows` and confirm the window remains listed.
+An open response alone is not proof that the viewer is visible: older servers
+can return before the viewer fails. If it disappears, inspect its log in
+`$XDG_RUNTIME_DIR/weaver-genui/` or `/tmp/weaver-genui-$(id -u)/`. If the log
+reports missing DISPLAY and WAYLAND_DISPLAY, the MCP server lacks desktop
+environment variables. The installed `mcp.sh` imports them from
+`systemctl --user show-environment`; restart the MCP server to apply that fix.
+If the session has no display variables, report the failure rather than
+claiming a window is open. Continue with normal progress messages.
+
 ## Tools
 
 | Tool | Use |
