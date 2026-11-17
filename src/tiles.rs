@@ -411,8 +411,8 @@ pub const TILES: &[TileSpec] = &[
             opt("kind", FieldType::Enum(CHART_KINDS)),
             opt("labels", FieldType::TextList(MAX_SERIES_POINTS)),
         ],
-        NONE,
-        "kind defaults to line; labels name the points (bars, donut slices). series may be bound to a Series signal instead of given literally.",
+        &["select"],
+        "kind defaults to line; labels name the points (bars, donut slices). Hovering shows each value; a select action makes points, bars and slices clickable (value {index, label, value}). series may be bound to a Series signal instead of given literally.",
     ),
     tile(
         "gauge",
@@ -437,8 +437,8 @@ pub const TILES: &[TileSpec] = &[
             opt("direction", FieldType::Enum(DIAGRAM_DIRECTIONS)),
             opt("title", FieldType::Text),
         ],
-        NONE,
-        "Boxes joined by arrows, in order: a flow or pipeline. direction defaults to right.",
+        &["select"],
+        "Boxes joined by arrows, in order: a flow or pipeline. direction defaults to right. A select action makes the boxes clickable (value {index, label}).",
     ),
     tile(
         "button",
@@ -825,6 +825,9 @@ pub enum Interaction {
     Approve,
     /// Deny an `approval`: delivers its `deny` action.
     Deny,
+    /// Pick item `i` of a `chart` (bar, point or slice) or a `diagram` (box):
+    /// runs its `select` action with `{"index", "label", "value"?}`.
+    Select(usize),
 }
 
 fn emit(node: &Node, action: &Json, value: Option<Json>) -> Result<Activation> {
@@ -897,6 +900,23 @@ impl Document {
                 };
                 let action = action_for(&node, event).ok_or_else(|| not_applicable(event))?;
                 emit(&node, action, None)
+            }
+            Interaction::Select(index) => {
+                if kind != Kind::Chart && kind != Kind::Diagram {
+                    return Err(not_applicable("select"));
+                }
+                let Some(action) = action_for(&node, "select") else {
+                    return Ok(Activation::None);
+                };
+                let names = node.props.get(if kind == Kind::Diagram { "nodes" } else { "labels" });
+                let label = names.and_then(Json::as_arr).and_then(|a| a.get(index)).cloned();
+                let value = node.props.get("series").and_then(Json::as_arr).and_then(|a| a.get(index)).cloned();
+                let mut v = vec![("index".to_string(), Json::Num(index as f64))];
+                v.push(("label".to_string(), label.unwrap_or(Json::Null)));
+                if let Some(value) = value {
+                    v.push(("value".to_string(), value));
+                }
+                emit(&node, action, Some(Json::Obj(v)))
             }
         }
     }
@@ -1083,6 +1103,18 @@ mod tests {
             {"id":"f","type":"diagram","props":{"nodes":["a","b","c"],"direction":"down"}}]}"#)
         .unwrap();
         assert!(err(r#"{"id":"c","type":"chart","props":{"kind":"pie","series":[1]}}"#).contains("kind"));
+        let mut d = doc(r#"{"id":"b","type":"chart","props":{"kind":"bar","series":[5,7],"labels":["a","b"]},
+            "actions":[{"on":"select","action":{"kind":"emit","event":"pick"}}]}"#)
+        .unwrap();
+        match d.interact("b", Interaction::Select(1)).unwrap() {
+            Activation::Emit { event, value, .. } => {
+                assert_eq!(event, "pick");
+                let v = value.unwrap();
+                assert_eq!(v.get("label"), Some(&Json::Str("b".into())));
+                assert_eq!(v.get("value"), Some(&Json::Num(7.0)));
+            }
+            other => panic!("{other:?}"),
+        }
         assert!(err(r#"{"id":"g","type":"gauge","props":{"label":"x","value":1,"min":5,"max":5}}"#).contains("below max"));
         assert!(err(r#"{"id":"f","type":"diagram","props":{"nodes":["a"],"direction":"up"}}"#).contains("direction"));
     }

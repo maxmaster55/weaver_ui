@@ -37,9 +37,9 @@ Leaf types and props (req = required):
   log       lines(req) = ["..."], title
   checklist items(req) = [{"label": "...", "done": bool}], title
   steps     steps(req) = [{"label": "...", "state": pending|running|done|failed|skipped}]
-  chart     series(req) = [numbers], label, unit, kind = line|area|bar|donut, labels = [texts] (bar / slice names)
+  chart     series(req) = [numbers], label, unit, kind = line|area|bar|donut, labels = [texts] (bar / slice names)   events: select {index,label,value}
   gauge     label(req), value(req, number), min, max, unit   (round 270-degree meter)
-  diagram   nodes(req) = [texts] (boxes joined by arrows, in order), direction = right|down, title
+  diagram   nodes(req) = [texts] (boxes joined by arrows, in order), direction = right|down, title   events: select {index,label}
   button    label(req), style = primary|secondary|danger      events: press
   toggle    label(req), on                                    events: change
   approval  title(req), detail, command                       events: approve, deny

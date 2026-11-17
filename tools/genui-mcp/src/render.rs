@@ -63,6 +63,68 @@ enum Item {
     Tri([Pos2; 3], Color32),
     /// An outlined, filled box: rect, fill, outline.
     Frame(ERect, Color32, Color32),
+    /// A stroked arc: centre, radius, start and end angle (radians, 0 = 3
+    /// o'clock, clockwise), width, colour. Round caps.
+    Arc(Pos2, f32, f32, f32, f32, Color32),
+    /// Something the pointer can hover (tooltip, highlight) and, with a
+    /// `select` action, click: zone, item index, tooltip, marker point.
+    Region(Zone, usize, Option<Arc<Galley>>, Option<Pos2>, bool),
+}
+
+#[derive(Clone, Copy)]
+enum Zone {
+    Rect(ERect),
+    /// Centre, inner and outer radius, start and end angle.
+    Ring(Pos2, f32, f32, f32, f32),
+}
+
+impl Zone {
+    fn contains(&self, p: Pos2) -> bool {
+        match *self {
+            Zone::Rect(r) => r.contains(p),
+            Zone::Ring(c, r0, r1, a0, a1) => {
+                let d = p - c;
+                let r = d.length();
+                let mut a = d.y.atan2(d.x);
+                while a < a0 {
+                    a += std::f32::consts::TAU;
+                }
+                r >= r0 && r <= r1 && a <= a1
+            }
+        }
+    }
+    fn map(&self, map: &dyn Fn(Pos2) -> Pos2) -> Zone {
+        match *self {
+            Zone::Rect(r) => Zone::Rect(ERect::from_min_max(map(r.min), map(r.max))),
+            Zone::Ring(c, r0, r1, a0, a1) => {
+                let k = (map(c + EVec2::X) - map(c)).x;
+                Zone::Ring(map(c), r0 * k, r1 * k, a0, a1)
+            }
+        }
+    }
+    fn bounds(&self) -> ERect {
+        match *self {
+            Zone::Rect(r) => r,
+            Zone::Ring(c, _, r1, _, _) => ERect::from_center_size(c, EVec2::splat(2.0 * r1)),
+        }
+    }
+}
+
+fn has_action(node: &Node, on: &str) -> bool {
+    node.actions
+        .as_ref()
+        .and_then(Json::as_arr)
+        .is_some_and(|a| a.iter().any(|x| x.get("on").and_then(Json::as_str) == Some(on)))
+}
+
+fn path_points(cmds: &[weaver_charts::PathCmd]) -> Vec<Pos2> {
+    use weaver_charts::PathCmd as P;
+    cmds.iter()
+        .filter_map(|c| match *c {
+            P::MoveTo(x, y) | P::LineTo(x, y) | P::CubicTo(_, _, _, _, x, y) => Some(Pos2::new(x as f32, y as f32)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn hex(c: Color32) -> String {
@@ -84,7 +146,9 @@ fn chart_theme(t: &Theme) -> weaver_charts::Theme {
     }
 }
 
-fn chart_svg(cx: &Cx, node: &Node, w: f32, h: f32, value: f64) -> String {
+/// A chart node as SVG (weaver-charts, without the centre text of donuts,
+/// which is drawn natively), plus hover/click regions in chart coordinates.
+fn chart_parts(cx: &Cx, node: &Node, w: f32, h: f32) -> (String, Vec<(Zone, usize, String, Option<Pos2>)>, Option<(String, String)>) {
     let series: Vec<f64> = prop(node, "series")
         .and_then(Json::as_arr)
         .map(|a| a.iter().filter_map(Json::as_f64).filter(|v| v.is_finite()).collect())
@@ -93,33 +157,84 @@ fn chart_svg(cx: &Cx, node: &Node, w: f32, h: f32, value: f64) -> String {
         .and_then(Json::as_arr)
         .map(|a| a.iter().map(scalar).collect())
         .unwrap_or_default();
-    let name = prop_str(node, "label").to_owned();
-    let chart = match (node.type_id.as_str(), prop_str(node, "kind")) {
-        ("gauge", _) => {
-            let mut c = weaver_charts::Chart::gauge(value, prop_num(node, "min").unwrap_or(0.0), prop_num(node, "max").unwrap_or(100.0))
-                .unit(prop_str(node, "unit"));
-            if !name.is_empty() {
-                c = c.labels([name]);
-            }
-            c
-        }
-        (_, "donut") => {
+    let unit = prop_str(node, "unit");
+    let name_of = |i: usize| labels.get(i).cloned().unwrap_or_else(|| format!("#{}", i + 1));
+    let kind = prop_str(node, "kind");
+    let chart = match kind {
+        "donut" => {
             let mut c = weaver_charts::Chart::donut();
             for (i, v) in series.iter().enumerate() {
-                c = c.slice(labels.get(i).cloned().unwrap_or_else(|| format!("{}", i + 1)), *v);
+                c = c.slice(name_of(i), *v);
             }
             c
         }
-        (_, kind) => {
+        _ => {
             let base = match kind {
                 "bar" => weaver_charts::Chart::bar(),
                 "area" => weaver_charts::Chart::area(),
                 _ => weaver_charts::Chart::line(),
             };
-            base.series(name, series).labels(labels).legend(false).smooth(cx.t.radius > 0.0)
+            base.series(prop_str(node, "label").to_owned(), series.clone()).labels(labels.clone()).legend(false).smooth(cx.t.radius > 0.0)
         }
-    };
-    chart.size(w.max(1.0) as f64, h.max(1.0) as f64).to_svg_with(&chart_theme(cx.t))
+    }
+    .size(w.max(1.0) as f64, h.max(1.0) as f64);
+    let mut shapes = chart.shapes();
+    let mut regions = Vec::new();
+    let mut centre = None;
+    let tip = |i: usize| format!("{}  {} {}", name_of(i), series.get(i).map_or(String::new(), |v| fmt_value(*v, *v)), unit).trim().to_owned();
+    match kind {
+        "donut" => {
+            shapes.retain(|s| !matches!(s, weaver_charts::Shape::Text { .. }));
+            let total: f64 = series.iter().map(|v| v.max(0.0)).sum();
+            let (c, outer) = (Pos2::new(w / 2.0, h / 2.0), w.min(h) / 2.0 - 6.0);
+            let mut a = -std::f32::consts::FRAC_PI_2;
+            for (i, v) in series.iter().enumerate() {
+                if total <= 0.0 || *v <= 0.0 {
+                    continue;
+                }
+                let sweep = (std::f64::consts::TAU * v / total) as f32;
+                let pct = 100.0 * v / total;
+                regions.push((Zone::Ring(c, outer * 0.62, outer, a, a + sweep), i, format!("{}  {:.1}%", tip(i), pct), None));
+                a += sweep;
+            }
+            if let Some((i, top)) = series.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)) {
+                if total > 0.0 {
+                    centre = Some((format!("{:.0}%", 100.0 * top / total), name_of(i)));
+                }
+            }
+        }
+        "bar" => {
+            let bars: Vec<ERect> = shapes
+                .iter()
+                .filter_map(|s| match *s {
+                    weaver_charts::Shape::Rect { x, y, width, height, role: weaver_charts::Role::SeriesFill(_), .. } => {
+                        Some(ERect::from_min_size(Pos2::new(x as f32, y as f32), EVec2::new(width as f32, height as f32)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            for (i, r) in bars.into_iter().enumerate() {
+                regions.push((Zone::Rect(ERect::from_x_y_ranges(r.x_range(), 0.0..=r.max.y)), i, tip(i), None));
+            }
+        }
+        _ => {
+            let pts = shapes
+                .iter()
+                .find_map(|s| match s {
+                    weaver_charts::Shape::Path { cmds, role: weaver_charts::Role::SeriesStroke(0), .. } => Some(path_points(cmds)),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            if pts.len() == series.len() {
+                for (i, p) in pts.iter().enumerate() {
+                    let l = if i == 0 { p.x - 8.0 } else { (pts[i - 1].x + p.x) / 2.0 };
+                    let r = if i + 1 == pts.len() { p.x + 8.0 } else { (pts[i + 1].x + p.x) / 2.0 };
+                    regions.push((Zone::Rect(ERect::from_x_y_ranges(l..=r, 0.0..=h)), i, tip(i), Some(*p)));
+                }
+            }
+        }
+    }
+    (weaver_charts::to_svg(&shapes, w as f64, h as f64, &chart_theme(cx.t)), regions, centre)
 }
 
 fn prop<'a>(node: &'a Node, key: &str) -> Option<&'a Json> {
@@ -507,9 +622,30 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                 y += h + 4.0;
             }
         }
-        "chart" | "gauge" => {
-            let gauge = node.type_id == "gauge";
-            if !gauge && prop_str(node, "kind") != "donut" {
+        "gauge" => {
+            // Drawn natively: the arc follows the animated value and the
+            // number stays crisp while it counts.
+            let (v, _) = num_value();
+            let (min, max) = (prop_num(node, "min").unwrap_or(0.0), prop_num(node, "max").unwrap_or(100.0));
+            let h = 130.0;
+            let c = Pos2::new(x + cw / 2.0, y + h / 2.0 + h * 0.06);
+            let r = cw.min(h) / 2.0 - 12.0;
+            let thick = r * 0.2;
+            let (a0, sweep) = (0.75 * std::f32::consts::PI, 1.5 * std::f32::consts::PI);
+            let f = if max > min { ((v - min) / (max - min)).clamp(0.0, 1.0) as f32 } else { 0.0 };
+            items.push(Item::Arc(c, r, a0, a0 + sweep, thick, cx.t.raised));
+            if f > 0.0 {
+                items.push(Item::Arc(c, r, a0, a0 + sweep * f, thick, cx.t.accent));
+            }
+            let num = cx.heading(format!("{}{}", fmt_value(v, prop_num(node, "value").unwrap_or(v)), prop_str(node, "unit")), (r * 0.4).round(), cx.t.text, f32::INFINITY);
+            let lab = cx.text(prop_str(node, "label"), 11.0, cx.t.soft, r * 1.6);
+            let ny = c.y - num.size().y * 0.62;
+            items.push(Item::Text(Pos2::new(c.x - lab.size().x / 2.0, ny + num.size().y), lab));
+            items.push(Item::Text(Pos2::new(c.x - num.size().x / 2.0, ny), num));
+            y += h;
+        }
+        "chart" => {
+            if prop_str(node, "kind") != "donut" {
                 // Header: label on the left, the latest value on the right (trends only).
                 let series = prop(node, "series").and_then(Json::as_arr).filter(|_| prop_str(node, "kind") != "bar");
                 if let Some(last) = series.and_then(|a| a.iter().rev().find_map(Json::as_f64)) {
@@ -518,9 +654,25 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                 }
                 put(&mut items, &mut y, x, cx.text(prop_str(node, "label"), 12.0, cx.t.soft, cw - 80.0), 2.0);
             }
-            let h = if gauge { 130.0 } else { 150.0 };
-            let svg = chart_svg(cx, node, cw, h, num_value().0);
+            let h = 150.0;
+            let (svg, regions, centre) = chart_parts(cx, node, cw, h);
             items.push(Item::Svg(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, h)), Arc::new(svg)));
+            if let Some((big, small)) = centre {
+                let c = Pos2::new(x + cw / 2.0, y + h / 2.0);
+                let g = cx.heading(big, 22.0, cx.t.text, f32::INFINITY);
+                let l = cx.text(small, 11.0, cx.t.soft, 90.0);
+                let top = c.y - (g.size().y + l.size().y) / 2.0;
+                items.push(Item::Text(Pos2::new(c.x - l.size().x / 2.0, top + g.size().y), l));
+                items.push(Item::Text(Pos2::new(c.x - g.size().x / 2.0, top), g));
+            }
+            let off = EVec2::new(x, y);
+            for (zone, i, tip, mark) in regions {
+                let zone = match zone {
+                    Zone::Rect(r) => Zone::Rect(r.translate(off)),
+                    Zone::Ring(c, r0, r1, a0, a1) => Zone::Ring(c + off, r0, r1, a0, a1),
+                };
+                items.push(Item::Region(zone, i, Some(cx.text(tip, 12.0, cx.t.text, f32::INFINITY)), mark.map(|p| p + off), has_action(node, "select")));
+            }
             y += h;
         }
         "diagram" => {
@@ -537,6 +689,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                 for (i, g) in gs.into_iter().enumerate() {
                     let bx = x + i as f32 * (bw + gap);
                     items.push(Item::Frame(ERect::from_min_size(Pos2::new(bx, y), EVec2::new(bw, bh)), cx.t.raised, cx.t.line));
+                    items.push(Item::Region(Zone::Rect(ERect::from_min_size(Pos2::new(bx, y), EVec2::new(bw, bh))), i, None, None, has_action(node, "select")));
                     items.push(Item::Text(Pos2::new(bx + (bw - g.size().x) / 2.0, y + (bh - g.size().y) / 2.0), g));
                     if i > 0 {
                         let my = y + bh / 2.0;
@@ -557,6 +710,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                     let g = cx.text(t.clone(), 13.0, cx.t.text, cw - 16.0);
                     let bh = g.size().y + 14.0;
                     items.push(Item::Frame(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, bh)), cx.t.raised, cx.t.line));
+                    items.push(Item::Region(Zone::Rect(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, bh))), i, None, None, has_action(node, "select")));
                     items.push(Item::Text(Pos2::new(x + (cw - g.size().x) / 2.0, y + 7.0), g));
                     y += bh;
                 }
@@ -740,6 +894,7 @@ struct Pressed {
     id: String,
     act: &'static str,
     rect: ERect,
+    index: usize,
 }
 
 struct Hit {
@@ -747,6 +902,15 @@ struct Hit {
     id: String,
     act: &'static str,
     on: bool,
+    /// Item index for `select`; the zone refines `rect` (donut slices).
+    index: usize,
+    zone: Option<Zone>,
+}
+
+impl Hit {
+    fn contains(&self, p: Pos2) -> bool {
+        self.rect.contains(p) && self.zone.is_none_or(|z| z.contains(p))
+    }
 }
 
 #[derive(Default)]
@@ -865,13 +1029,14 @@ impl View {
                 if self.confirm.is_none() {
                     if down {
                         if let Some(hit) =
-                            pos.and_then(|p| self.hits.iter().rfind(|h| h.rect.contains(p)))
+                            pos.and_then(|p| self.hits.iter().rfind(|h| h.contains(p)))
                         {
                             m.motion.press(&hit.id, true);
                             self.pressed = Some(Pressed {
                                 id: hit.id.clone(),
                                 act: hit.act,
                                 rect: hit.rect,
+                                index: hit.index,
                             });
                         } else {
                             // No title bar under niri: drag anywhere else
@@ -882,7 +1047,7 @@ impl View {
                     if let Some(pr) = &self.pressed {
                         let inside = pos.is_some_and(|p| pr.rect.contains(p));
                         if up || !inside {
-                            let (id, act) = (pr.id.clone(), pr.act);
+                            let (id, act, index) = (pr.id.clone(), pr.act, pr.index);
                             m.motion.press(&id, false);
                             self.pressed = None;
                             if up && inside {
@@ -895,6 +1060,7 @@ impl View {
                                     "approve" => Interaction::Approve,
                                     "deny" => Interaction::Deny,
                                     "toggle" => Interaction::Toggle(!on),
+                                    "select" => Interaction::Select(index),
                                     _ => Interaction::Press,
                                 };
                                 self.confirm = m.interact(&id, interaction);
@@ -1143,6 +1309,53 @@ impl View {
                         );
                     }
                 }
+                Item::Arc(c, r, a0, a1, width, color) => {
+                    let k = (map(*c + EVec2::X) - map(*c)).x;
+                    let (c, r, w) = (map(*c), r * k, width * k);
+                    let n = ((a1 - a0).abs() / 0.04).ceil().max(2.0) as usize;
+                    let pts: Vec<Pos2> = (0..=n)
+                        .map(|i| {
+                            let a = a0 + (a1 - a0) * i as f32 / n as f32;
+                            c + EVec2::new(a.cos(), a.sin()) * r
+                        })
+                        .collect();
+                    let col = color.gamma_multiply(alpha);
+                    painter.circle_filled(pts[0], w / 2.0, col);
+                    painter.circle_filled(pts[n], w / 2.0, col);
+                    painter.add(egui::Shape::line(pts, Stroke::new(w, col)));
+                }
+                Item::Region(zone, index, tip, mark, clickable) => {
+                    let z = zone.map(map);
+                    let over = hover.is_some_and(|p| z.contains(p)) && alpha > 0.5;
+                    if over {
+                        match (mark, z) {
+                            (Some(m), Zone::Rect(r)) => {
+                                let m = map(*m);
+                                painter.line_segment([Pos2::new(m.x, r.min.y), Pos2::new(m.x, r.max.y)], Stroke::new(1.0_f32, t.soft.gamma_multiply(0.5)));
+                                painter.circle_filled(m, 4.0, t.accent);
+                            }
+                            (None, Zone::Rect(r)) => {
+                                painter.rect_stroke(r, 6.0 * t.radius, Stroke::new(1.5_f32, t.accent));
+                            }
+                            _ => {}
+                        }
+                        if let (Some(g), Some(p)) = (tip, hover) {
+                            let size = g.size() + EVec2::new(16.0, 8.0);
+                            let clip = painter.clip_rect();
+                            let mut at = p + EVec2::new(12.0, -size.y - 6.0);
+                            at.x = at.x.min(clip.max.x - size.x).max(clip.min.x);
+                            at.y = at.y.max(clip.min.y);
+                            let r = ERect::from_min_size(at, size);
+                            painter.rect(r, 5.0 * t.radius, t.raised, Stroke::new(1.0_f32, t.line));
+                            painter.galley(r.min + EVec2::new(8.0, 4.0), g.clone(), t.text);
+                        }
+                    }
+                    if *clickable {
+                        if let Some(hits) = hits.as_deref_mut() {
+                            hits.push(Hit { rect: z.bounds(), id: n.id.clone(), act: "select", on: false, index: *index, zone: Some(z) });
+                        }
+                    }
+                }
                 Item::Seg(pts, color, width) => {
                     painter.add(egui::Shape::line(
                         pts.iter().map(|p| map(*p)).collect(),
@@ -1193,6 +1406,8 @@ impl View {
                             id: n.id.clone(),
                             act: "toggle",
                             on: *on,
+                            index: 0,
+                            zone: None,
                         });
                     }
                 }
@@ -1239,6 +1454,8 @@ impl View {
                             id: n.id.clone(),
                             act,
                             on: false,
+                            index: 0,
+                            zone: None,
                         });
                     }
                 }

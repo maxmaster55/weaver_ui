@@ -94,9 +94,9 @@ Leaves (req = required):
 | `log` | lines(req), title (the window shows the last 8 lines) |
 | `checklist` | items(req) = `[{"label", "done"}]`, title |
 | `steps` | steps(req) = `[{"label", "state": pending, running, done, failed or skipped}]` |
-| `chart` | series(req, numbers), label, unit, kind = line, area, bar or donut, labels (bar and slice names) |
+| `chart` | series(req, numbers), label, unit, kind = line, area, bar or donut, labels (bar and slice names); hover shows values; event `select` |
 | `gauge` | label(req), value(req), min, max, unit: a round meter |
-| `diagram` | nodes(req, texts), direction = right or down, title: boxes joined by arrows |
+| `diagram` | nodes(req, texts), direction = right or down, title: boxes joined by arrows; event `select` |
 | `button` | label(req), style = primary, secondary or danger; event `press` |
 | `toggle` | label(req), on; event `change` |
 | `approval` | title(req), detail, command; events `approve`, `deny` |
@@ -185,6 +185,20 @@ the approval node afterwards and show the outcome with a `status`.
 readings, `chart` for history (send the whole series, last ~24 points),
 `table` for lists. Insert a `status` with `emphasis: "high"` for an incident
 and remove it when it clears.
+
+## Clickable charts and diagrams
+
+Hovering any chart shows the value under the pointer. Add a `select` action
+and bars, points, donut slices and diagram boxes become clickable; the event
+value is `{"index", "label", "value"}` (diagrams: `{"index", "label"}`):
+
+```json
+{"id": "size", "type": "chart", "props": {"kind": "bar", "series": [4.2, 2.6], "labels": ["A", "C"]},
+ "actions": [{"on": "select", "action": {"kind": "emit", "event": "model"}}]}
+```
+
+Answer with a patch (show details, swap a chart's series) after reading the
+event with `genui_get_events`.
 
 ## Events
 

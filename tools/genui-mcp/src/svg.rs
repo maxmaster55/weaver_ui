@@ -45,7 +45,7 @@ pub fn family(t: &Theme) -> String {
     format!("{}, sans-serif", fonts(t).1)
 }
 
-/// Rasterised SVGs. Sizes are rounded to 4 px so animation does not
+/// Rasterised SVGs. Sizes are rounded to 2 px so animation does not
 /// rasterise every frame; the stretch in between is invisible.
 #[derive(Default)]
 pub struct Raster {
@@ -55,7 +55,7 @@ pub struct Raster {
 impl Raster {
     pub fn texture(&self, ctx: &egui::Context, svg: &str, size: EVec2, t: &Theme) -> Option<TextureId> {
         let ppp = ctx.pixels_per_point();
-        let q = |v: f32| (((v * ppp) / 4.0).round() as u32 * 4).clamp(4, 4096);
+        let q = |v: f32| (((v * ppp) / 2.0).round() as u32 * 2).clamp(2, 4096);
         let (w, h) = (q(size.x), q(size.y));
         let mut hasher = DefaultHasher::new();
         svg.hash(&mut hasher);
