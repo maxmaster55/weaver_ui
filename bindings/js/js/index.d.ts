@@ -5,9 +5,10 @@ export interface Rect { x: number; y: number; width: number; height: number }
 export type Activation =
   | { type: "none" }
   | { type: "changed" }
-  | { type: "command"; command: string; args: Json };
+  | { type: "command"; command: string; args: Json }
+  | { type: "emit"; node: string; event: string; confirm: boolean; value: Json };
 
-export type Theme = "dark" | "light";
+export type Theme = "rune" | "pixel" | "dark" | "light";
 
 /** A revisioned, atomic list of operations against one document. */
 export interface Patch {
@@ -93,6 +94,8 @@ export interface MountOptions {
   theme?: Theme;
   signals?: Signals;
   onCommand?: (command: { command: string; args: Json }) => void;
+  /** An agent tile's event (`type: "emit"`); ask the user first when `confirm` is true. */
+  onEmit?: (event: { node: string; event: string; confirm: boolean; value: Json }) => void;
   onChange?: (doc: Document) => void;
 }
 

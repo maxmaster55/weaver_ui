@@ -147,8 +147,9 @@ export class Document {
 
   /**
    * Press a node by id, or whatever control is at `{ x, y }` in a
-   * `{ width, height }` layout. Returns `{ type: "none" | "changed" }` or
-   * `{ type: "command", command, args }` for you to run.
+   * `{ width, height }` layout. Returns `{ type: "none" | "changed" }`,
+   * `{ type: "command", command, args }` for you to run, or an agent tile's
+   * `{ type: "emit", node, event, confirm, value }`.
    */
   press(target, size) {
     if (typeof target === "string") return JSON.parse(this.raw.press(target));
@@ -312,6 +313,7 @@ export function mount(element, doc, options = {}) {
   };
   const handle = (result) => {
     if (result.type === "command") options.onCommand?.(result);
+    if (result.type === "emit") options.onEmit?.(result);
     if (result.type === "changed") {
       options.onChange?.(current);
       update();

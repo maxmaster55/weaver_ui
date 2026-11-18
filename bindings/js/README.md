@@ -118,7 +118,7 @@ console.log(patch.operations.length); // e.g. 2: a new title, one more value
 | `doc.diff(next)` / `doc.update(next)` | The smallest patch to a whole new document, or apply it. |
 | `doc.undo()` / `doc.redo()` / `doc.canUndo` / `doc.canRedo` | Every change made through `doc` is an undo step; typing into one input or dragging one slider is a single step. `mount` binds Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. |
 | `doc.node(id)` / `doc.toJson()` / `doc.revision` | Read it. |
-| `doc.press(id)` / `doc.press({x, y}, {width, height})` | Press by id or by point. Returns `{ type: "none" \| "changed" \| "command" }`. |
+| `doc.press(id)` / `doc.press({x, y}, {width, height})` | Press by id or by point. Returns `{ type: "none" \| "changed" \| "command" \| "emit" }`. |
 | `doc.setValue(id, value)` | Set a control's value as a user would. |
 | `doc.layout(width, height)` | `{ id: { x, y, width, height } }` for your own renderer. |
 | `new Signals(values)` / `.set(id, value)` / `.tick(doc)` | Live values and history. |

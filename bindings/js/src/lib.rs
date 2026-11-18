@@ -306,6 +306,17 @@ fn activation_json(a: Activation) -> String {
             .with("type", "command")
             .with("command", command_id)
             .with("args", args.unwrap_or(Json::Null)),
+        Activation::Emit {
+            node_id,
+            event,
+            confirm,
+            value,
+        } => Json::object()
+            .with("type", "emit")
+            .with("node", node_id)
+            .with("event", event)
+            .with("confirm", confirm)
+            .with("value", value.unwrap_or(Json::Null)),
     };
     json.to_string()
 }
