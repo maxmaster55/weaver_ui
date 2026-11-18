@@ -6,14 +6,14 @@
 # It installs the system libraries the windows need (apt, dnf, pacman,
 # zypper; NixOS builds in `nix develop`), Rust through rustup if cargo is
 # missing or too old, builds the MCP server and window viewer, installs the
-# pixel fonts, registers the server with every agent it finds (Claude Code,
+# fonts, registers the server with every agent it finds (Claude Code,
 # Codex, opencode, Antigravity) and installs the agent skill.
 #
 # Options:
-#   --style pixel|rune|system  window look (default pixel; rune is the Rune
-#                          look; system follows your Noctalia theme)
+#   --style rune|pixel|system  window look (default rune, after anomalyco/rune;
+#                          pixel is pixel art; system follows Noctalia)
 #   --no-deps              skip system packages
-#   --no-fonts             skip the pixel fonts
+#   --no-fonts             skip the fonts (Inter, Geist Mono, pixel fonts)
 #   --no-agents            skip registering with agents and the skill
 #   --uninstall            remove everything this script installed
 #
@@ -24,7 +24,7 @@ repo="$(cd "$(dirname "$0")" && pwd)"
 prefix="${XDG_DATA_HOME:-$HOME/.local/share}/weaver-genui"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/weaver-genui"
 fonts_dir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/weaver-genui"
-style=pixel deps=1 fonts=1 agents=1 uninstall=0
+style=rune deps=1 fonts=1 agents=1 uninstall=0
 min_rust="1.85"
 
 while [ $# -gt 0 ]; do
@@ -120,16 +120,21 @@ mkdir -p "$prefix"
 install -m 755 target/release/weaver-genui-mcp target/release/weaver-genui-view mcp.sh "$prefix/"
 cp -r examples "$prefix/"
 
-# 4. Fonts for the pixel look (OFL, from Google Fonts via the Glowgrid repo).
+# 4. Fonts (all OFL): Inter and Geist Mono for the Rune look, from the Rune
+#    repo; the pixel faces from Google Fonts via the Glowgrid repo.
 if [ "$fonts" = 1 ]; then
-  say "Installing the pixel fonts"
+  say "Installing the fonts"
   mkdir -p "$fonts_dir"
-  base="https://raw.githubusercontent.com/maxmaster55/pixal_design_system/main/fonts"
-  for f in PixelifySans/PixelifySans-Regular.ttf PixelifySans/PixelifySans-Bold.ttf \
-           Silkscreen/Silkscreen-Regular.ttf VT323/VT323-Regular.ttf \
-           IBMPlexSans/IBMPlexSans-Regular.ttf IBMPlexSans/IBMPlexSans-SemiBold.ttf; do
-    [ -f "$fonts_dir/$(basename "$f")" ] || curl -fsSL "$base/$f" -o "$fonts_dir/$(basename "$f")" \
-      || echo "    could not download $f (windows fall back to system fonts)"
+  rune="https://raw.githubusercontent.com/anomalyco/rune/dev"
+  glow="https://raw.githubusercontent.com/maxmaster55/pixal_design_system/main/fonts"
+  for url in "$rune/crates/rune/assets/Inter-Regular.ttf" "$rune/crates/rune/assets/Inter-Medium.ttf" \
+             "$rune/crates/rune/assets/Inter-SemiBold.ttf" "$rune/www/public/fonts/geist-mono.ttf" \
+             "$glow/PixelifySans/PixelifySans-Regular.ttf" "$glow/PixelifySans/PixelifySans-Bold.ttf" \
+             "$glow/Silkscreen/Silkscreen-Regular.ttf" "$glow/VT323/VT323-Regular.ttf" \
+             "$glow/IBMPlexSans/IBMPlexSans-Regular.ttf" "$glow/IBMPlexSans/IBMPlexSans-SemiBold.ttf"; do
+    f="$fonts_dir/$(basename "$url")"
+    [ -f "$f" ] || curl -fsSL "$url" -o "$f" \
+      || echo "    could not download $(basename "$url") (windows fall back to system fonts)"
   done
   have fc-cache && fc-cache -f "$fonts_dir" >/dev/null 2>&1 || true
 fi
@@ -181,4 +186,5 @@ fi
 
 say "Installed. Try it:"
 echo "    python3 $prefix/examples/demo.py      # opens four example windows"
+echo "    echo pixel > $config/style             # pixel-art look instead"
 echo "    echo system > $config/style            # follow your desktop theme instead"

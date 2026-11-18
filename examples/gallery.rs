@@ -1,4 +1,4 @@
-//! A gallery of small apps in the default pixel theme, each recorded as a
+//! A gallery of small apps in the default theme, each recorded as a
 //! short animation: a music player, a weather screen, a sign-in form and a
 //! system monitor. Each screen draws itself in, then reacts to patches or
 //! key presses the way a real app would.

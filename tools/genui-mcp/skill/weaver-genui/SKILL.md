@@ -8,9 +8,9 @@ description: Show the user what you are doing in native desktop windows through 
 The `weaver-genui` MCP server opens native windows on the user's desktop. Each
 window shows one declarative UI document; you change it with patches, and the
 user answers through buttons and approvals that you read back as events.
-Windows use weaver-genui's pixel look by default (cards, hard shadows, pixel
-fonts, each card drawn by a pen as it appears), or the desktop theme when the
-user chose `system`, and animate on their own: never try to animate by
+Windows use weaver-genui's Rune look by default (dark rounded cards, a blue
+accent, Inter, each card drawn by a pen as it appears), or the pixel or
+desktop look when the user chose `pixel` or `system`, and animate on their own: never try to animate by
 sending many small patches.
 
 ## Rule: as simple as possible, straight to the point
@@ -217,7 +217,7 @@ Ask the user to run the installer from a clone of the weaver_ui repository:
 git clone https://github.com/maxmaster55/weaver_ui && cd weaver_ui && ./install.sh
 ```
 
-It installs the libraries, Rust, the pixel fonts, builds the server into
+It installs the libraries, Rust, the fonts, builds the server into
 `~/.local/share/weaver-genui/`, registers `~/.local/share/weaver-genui/mcp.sh`
 (stdio) with Claude Code, Codex, opencode and Antigravity, and installs this
 skill. By hand: `claude mcp add -s user weaver-genui -- ~/.local/share/weaver-genui/mcp.sh`

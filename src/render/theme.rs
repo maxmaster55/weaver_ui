@@ -1,7 +1,10 @@
 //! Themes: colours, typefaces and shapes of the built-in renderer.
 //!
-//! Three come ready: [`Theme::pixel`] (the default), [`Theme::dark`] and
-//! [`Theme::light`]. The pixel theme follows the
+//! Four come ready: [`Theme::rune`] (the default), [`Theme::pixel`],
+//! [`Theme::dark`] and [`Theme::light`]. The Rune theme follows the look of
+//! [Rune](https://github.com/anomalyco/rune): dark neutral surfaces, a blue
+//! accent, rounded cards with a hairline edge, Inter and Geist Mono. The
+//! pixel theme follows the
 //! [Glowgrid](https://github.com/maxmaster55/pixal_design_system) design
 //! system: a dark world lit by glowing accents, stepped pixel corners, hard
 //! offset shadows and pixel type (Pixelify Sans for titles, Silkscreen for
@@ -135,7 +138,7 @@ impl Faces {
 const SANS: &str = "DejaVu Sans, Inter, Helvetica, Arial, sans-serif";
 
 impl Theme {
-    /// The pixel theme (the default), after the Glowgrid design system's
+    /// The pixel theme, after the Glowgrid design system's
     /// Ember palette: a dark violet world, orange and gold light, stepped
     /// corners and hard shadows.
     pub fn pixel() -> Self {
@@ -244,8 +247,9 @@ impl Theme {
         }
     }
 
-    /// A preview of the look of [Rune](https://github.com/anomalyco/rune)
-    /// (anomalyco), a native GPU UI framework: its dark token colours
+    /// The default theme, after the look of
+    /// [Rune](https://github.com/anomalyco/rune) (anomalyco), a native GPU
+    /// UI framework: its dark token colours
     /// (converted from OKLCH), blue accent, 12 px rounded cards with a
     /// hairline edge and no shadow, and Inter throughout.
     pub fn rune() -> Self {
@@ -318,6 +322,6 @@ impl Theme {
 
 impl Default for Theme {
     fn default() -> Self {
-        Theme::pixel()
+        Theme::rune()
     }
 }

@@ -27,7 +27,7 @@ await init();
 const doc = Document.fromJson(await (await fetch("dashboard.wui.json")).text());
 
 const view = mount(document.querySelector("#app"), doc, {
-  theme: "pixel", // the default; also "dark" or "light"
+  theme: "rune", // the default; also "pixel", "dark" or "light"
   onCommand: ({ command, args }) => console.log("run", command, args),
 });
 

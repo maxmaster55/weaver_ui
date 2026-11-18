@@ -98,7 +98,7 @@ pub struct SvgRenderer {
 }
 
 impl SvgRenderer {
-    /// A renderer for a `width × height` canvas with the default (pixel)
+    /// A renderer for a `width × height` canvas with the default (Rune)
     /// theme.
     pub fn new(width: f64, height: f64) -> Self {
         SvgRenderer {

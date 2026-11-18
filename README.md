@@ -30,8 +30,9 @@ built-in animated SVG renderer.
   document into a minimal patch. Stream a reply and the UI builds itself
   as the model writes.
 - **Optional rendering**: layout, charts, icons and animation, each behind
-  a cargo feature. The default look is pixel art (stepped corners, hard
-  shadows, pixel type); smooth dark and light themes come too. The animated
+  a cargo feature. The default look follows [Rune](https://github.com/anomalyco/rune)
+  (dark neutral cards, a blue accent, Inter); pixel art, dark and light
+  themes come too. The animated
   `Scene` draws the UI in real time, tracing every border and revealing its
   content. The core has no dependencies.
 
@@ -259,36 +260,37 @@ rectangles, numbers count to their new value and chart series morph.
 
 ### Themes
 
-The default look is pixel art, after the
-[Glowgrid](https://github.com/maxmaster55/pixal_design_system) design system:
-a dark world lit by glowing orange and gold, stepped pixel corners, hard
-black shadows, Pixelify Sans titles, Silkscreen labels, VT323 numbers and
-IBM Plex Sans text. Every GIF on this page uses it. The fonts are free on
-Google Fonts; install them (or load them in your web page) and the renderer
-picks them up, otherwise it falls back to the usual system fonts.
+The default look, `Theme::rune()`, follows
+[Rune](https://github.com/anomalyco/rune) (anomalyco's native GPU UI
+framework): its dark neutral tokens, a blue accent, 12 px rounded cards with
+a hairline edge, Inter for text and Geist Mono for numbers. Every GIF on this
+page uses it. Both fonts are free; install them (or load them in your web
+page) and the renderer picks them up, otherwise it falls back to the usual
+system fonts.
 
-`Theme::dark()` and `Theme::light()` give a smooth, rounded look instead,
-and `Theme::rune()` previews the look of [Rune](https://github.com/anomalyco/rune)
-(anomalyco's native UI framework): its dark tokens, blue accent, rounded
-cards with a hairline edge and Inter. Pick one with `.theme(...)`, or by name
-with `Theme::named("rune")`. Every colour, the corners, the shadow and each
+`Theme::pixel()` is pixel art after the
+[Glowgrid](https://github.com/maxmaster55/pixal_design_system) design system:
+a dark world lit by glowing orange and gold, stepped corners, hard black
+shadows, Pixelify Sans, Silkscreen and VT323. `Theme::dark()` and
+`Theme::light()` are plain rounded looks. Pick one with `.theme(...)`, or by
+name with `Theme::named("pixel")`. Every colour, the corners, the shadow and each
 typeface are fields you can change.
 
 ```rust
 use weaver_genui::render::{SvgRenderer, Theme};
 
-let rounded = SvgRenderer::new(760.0, 480.0).theme(Theme::light());
-let mine = SvgRenderer::new(760.0, 480.0).theme(Theme { accent: "#4bc6e9".into(), ..Theme::pixel() });
-# let _ = (rounded, mine);
+let pixel = SvgRenderer::new(760.0, 480.0).theme(Theme::pixel());
+let mine = SvgRenderer::new(760.0, 480.0).theme(Theme { accent: "#4bc6e9".into(), ..Theme::rune() });
+# let _ = (pixel, mine);
 ```
 
 <table>
   <tr>
-    <td><img src="assets/rune.png" alt="The dashboard in the Rune theme: dark grey cards with a hairline edge, blue accents, Inter type"></td>
+    <td><img src="assets/pixel.png" alt="The dashboard in the pixel theme: stepped corners, hard black shadows, orange and gold accents, pixel type"></td>
     <td><img src="assets/light.png" alt="The patched dashboard in the light theme"></td>
   </tr>
   <tr>
-    <td align="center"><em><code>Theme::rune()</code></em></td>
+    <td align="center"><em><code>Theme::pixel()</code></em></td>
     <td align="center"><em><code>Theme::light()</code></em></td>
   </tr>
 </table>
@@ -299,7 +301,7 @@ Prefer your own renderer? Use `doc.layout(w, h)` for rectangles and match on
 ## Gallery
 
 Four small apps from [examples/gallery.rs](examples/gallery.rs), each one
-document plus a few patches or key presses, in the default pixel theme.
+document plus a few patches or key presses, in the default theme.
 
 <table>
   <tr>
@@ -520,8 +522,8 @@ with `motion::TileMotion` (feature `motion`).
 
 [`tools/genui-mcp`](tools/genui-mcp) is an MCP server that opens these
 documents as native desktop windows, so an agent can show its progress and ask
-for approvals. The windows look and move like the rest of this page: the pixel
-theme by default (or `rune`, or your desktop's theme), and every card drawn by
+for approvals. The windows look and move like the rest of this page: the Rune
+theme by default (or `pixel`, or your desktop's theme), and every card drawn by
 a pen as it appears.
 
 <p align="center">
@@ -536,7 +538,7 @@ NixOS):
 git clone https://github.com/maxmaster55/weaver_ui && cd weaver_ui && ./install.sh
 ```
 
-`./install.sh --style rune` (or `system`) picks the look; change it later in
+`./install.sh --style pixel` (or `system`) picks another look; change it later in
 `~/.config/weaver-genui/style`. `./install.sh --uninstall` removes it. [`wasm/`](wasm) builds the same documents and motion for the
 browser as a small C ABI with a JavaScript wrapper.
 

@@ -8,12 +8,13 @@
 //!    Dyehouse's resolved JSON can be reduced to this.
 //! 2. The style: `WEAVER_GENUI_STYLE`, else the first word of
 //!    `~/.config/weaver-genui/style`:
-//!    - `pixel` (the default): weaver-genui's own look, the same as its SVG
-//!      renderer's `Theme::pixel()`: Glowgrid colours, stepped corners, hard
-//!      shadows, cards, Pixelify Sans / Silkscreen / VT323 / IBM Plex Sans,
-//!      and every box drawn on by a pen when it appears.
-//!    - `rune`: a preview of Rune's look (anomalyco/rune): its dark
-//!      tokens, blue accent, rounded cards with a hairline, Inter.
+//!    - `rune` (the default): weaver-genui's `Theme::rune()`, after Rune
+//!      (anomalyco/rune): dark neutral surfaces, a blue accent, rounded
+//!      cards with a hairline edge, Inter and Geist Mono, and every box
+//!      drawn on by a pen when it appears.
+//!    - `pixel`: the pixel-art look, the same as the SVG renderer's
+//!      `Theme::pixel()`: Glowgrid colours, stepped corners, hard shadows,
+//!      Pixelify Sans / Silkscreen / VT323 / IBM Plex Sans.
 //!    - `system`: follow the desktop. Noctalia
 //!      (`~/.config/noctalia/config.toml`): the active palette under
 //!      `[theme]`, `[shell] font_family` and `corner_radius_scale`, the panel
@@ -133,7 +134,7 @@ impl Theme {
         Theme::from_genui(&g)
     }
 
-    /// A preview of Rune's look (anomalyco/rune): weaver-genui's
+    /// Rune's look (anomalyco/rune), the default: weaver-genui's
     /// `Theme::rune()` colours, rounded cards with a hairline edge, Inter.
     pub fn rune() -> Theme {
         let g = weaver_genui::render::Theme::rune();
@@ -192,7 +193,7 @@ impl Theme {
 }
 
 /// The style asked for: `WEAVER_GENUI_STYLE`, else the first word of
-/// `~/.config/weaver-genui/style`, else `pixel`.
+/// `~/.config/weaver-genui/style`, else `rune`.
 pub fn style() -> (String, Option<(PathBuf, Option<SystemTime>)>) {
     if let Ok(style) = std::env::var("WEAVER_GENUI_STYLE") {
         return (style.trim().to_lowercase(), None);
@@ -202,7 +203,7 @@ pub fn style() -> (String, Option<(PathBuf, Option<SystemTime>)>) {
         .ok()
         .and_then(|s| s.split_whitespace().next().map(str::to_lowercase));
     let when = mtime(&path);
-    (chosen.unwrap_or_else(|| "pixel".into()), Some((path, when)))
+    (chosen.unwrap_or_else(|| "rune".into()), Some((path, when)))
 }
 
 /// `#rrggbb` (or `#rrggbbaa`, alpha ignored).
@@ -258,8 +259,8 @@ impl Theme {
         let (style, source) = style();
         let mut theme = match style.as_str() {
             "system" => Theme::system(),
-            "rune" => Theme::rune(),
-            _ => Theme::pixel(),
+            "pixel" => Theme::pixel(),
+            _ => Theme::rune(),
         };
         // A change to the style file restyles open windows.
         theme.sources.extend(source);

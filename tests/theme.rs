@@ -18,10 +18,24 @@ fn card() -> Document {
 }
 
 #[test]
-fn the_default_theme_is_pixel() {
-    assert_eq!(Theme::default(), Theme::pixel());
+fn the_default_theme_is_rune() {
+    assert_eq!(Theme::default(), Theme::rune());
     let svg = SvgRenderer::new(400.0, 240.0).render(&card());
-    // Pixel type, a stepped card with a hard black shadow, no rounding.
+    // Inter, rounded cards with a hairline edge, no pixel type.
+    assert!(svg.contains("Inter"), "{svg}");
+    assert!(
+        svg.contains("rx=\"12.0\"") || svg.contains("rx=\"14.0\""),
+        "{svg}"
+    );
+    assert!(svg.contains("stroke="));
+    assert!(!svg.contains("Pixelify"));
+}
+
+#[test]
+fn the_pixel_theme_is_stepped_with_hard_shadows() {
+    let svg = SvgRenderer::new(400.0, 240.0)
+        .theme(Theme::pixel())
+        .render(&card());
     assert!(svg.contains("Pixelify Sans"), "{svg}");
     assert!(svg.contains("VT323"));
     assert!(svg.contains(r##"fill="#000000""##));

@@ -47,12 +47,13 @@ Windows restyle live when their theme changes. First match wins:
    `working`, `attention`, `fault`), `radius-scale`, `border`, `font`,
    `heading-font`, `mono-font`, `motion`.
 2. The style, from `WEAVER_GENUI_STYLE` or `~/.config/weaver-genui/style`:
-   - `pixel` (default): weaver-genui's own look, as in its README. Glowgrid
-     colours, cards with stepped corners and hard shadows, Pixelify Sans,
-     Silkscreen, VT323 and IBM Plex Sans, and each card drawn by a pen as it
-     appears (`weaver_genui::draw`, timed by `TileMotion`).
-   - `rune`: a preview of [Rune](https://github.com/anomalyco/rune)'s look:
-     its dark tokens, blue accent, rounded cards with a hairline edge, Inter.
+   - `rune` (default): weaver-genui's own look, as in its README, after
+     [Rune](https://github.com/anomalyco/rune): dark neutral tokens, a blue
+     accent, rounded cards with a hairline edge, Inter and Geist Mono, and
+     each card drawn by a pen as it appears (`weaver_genui::draw`, timed by
+     `TileMotion`).
+   - `pixel`: pixel art after Glowgrid: cards with stepped corners and hard
+     shadows, Pixelify Sans, Silkscreen, VT323 and IBM Plex Sans.
    - `system`: your desktop. Noctalia (`~/.config/noctalia/config.toml`): the
      active palette, shell font, `corner_radius_scale`, panel border width,
      `[shell.animation] enabled`, and the desktop widgets' font for headings;
