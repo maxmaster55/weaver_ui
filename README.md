@@ -267,9 +267,12 @@ IBM Plex Sans text. Every GIF on this page uses it. The fonts are free on
 Google Fonts; install them (or load them in your web page) and the renderer
 picks them up, otherwise it falls back to the usual system fonts.
 
-`Theme::dark()` and `Theme::light()` give a smooth, rounded look instead.
-Pick one with `.theme(...)`, or by name with `Theme::named("light")`. Every
-colour, the corners, the shadow and each typeface are fields you can change.
+`Theme::dark()` and `Theme::light()` give a smooth, rounded look instead,
+and `Theme::rune()` previews the look of [Rune](https://github.com/anomalyco/rune)
+(anomalyco's native UI framework): its dark tokens, blue accent, rounded
+cards with a hairline edge and Inter. Pick one with `.theme(...)`, or by name
+with `Theme::named("rune")`. Every colour, the corners, the shadow and each
+typeface are fields you can change.
 
 ```rust
 use weaver_genui::render::{SvgRenderer, Theme};
@@ -279,10 +282,16 @@ let mine = SvgRenderer::new(760.0, 480.0).theme(Theme { accent: "#4bc6e9".into()
 # let _ = (rounded, mine);
 ```
 
-<p align="center">
-  <img src="assets/light.png" width="560" alt="The patched dashboard in the light theme">
-</p>
-<p align="center"><em>The same dashboard in <code>Theme::light()</code>.</em></p>
+<table>
+  <tr>
+    <td><img src="assets/rune.png" alt="The dashboard in the Rune theme: dark grey cards with a hairline edge, blue accents, Inter type"></td>
+    <td><img src="assets/light.png" alt="The patched dashboard in the light theme"></td>
+  </tr>
+  <tr>
+    <td align="center"><em><code>Theme::rune()</code></em></td>
+    <td align="center"><em><code>Theme::light()</code></em></td>
+  </tr>
+</table>
 
 Prefer your own renderer? Use `doc.layout(w, h)` for rectangles and match on
 `doc.kind_of(node)`: every catalog entry maps to one of a fixed set of `Kind`s.
@@ -511,7 +520,24 @@ with `motion::TileMotion` (feature `motion`).
 
 [`tools/genui-mcp`](tools/genui-mcp) is an MCP server that opens these
 documents as native desktop windows, so an agent can show its progress and ask
-for approvals. [`wasm/`](wasm) builds the same documents and motion for the
+for approvals. The windows look and move like the rest of this page: the pixel
+theme by default (or `rune`, or your desktop's theme), and every card drawn by
+a pen as it appears.
+
+<p align="center">
+  <img src="assets/agent-window.gif" width="420" alt="An agent window drawing itself card by card, then updating as the agent works through its plan">
+</p>
+
+Install it, with the fonts, and register it with Claude Code, Codex, opencode
+and Antigravity in one go (Debian/Ubuntu/Mint, Fedora, Arch, openSUSE or
+NixOS):
+
+```sh
+git clone https://github.com/maxmaster55/weaver_ui && cd weaver_ui && ./install.sh
+```
+
+`./install.sh --style rune` (or `system`) picks the look; change it later in
+`~/.config/weaver-genui/style`. `./install.sh --uninstall` removes it. [`wasm/`](wasm) builds the same documents and motion for the
 browser as a small C ABI with a JavaScript wrapper.
 
 ## JavaScript and TypeScript

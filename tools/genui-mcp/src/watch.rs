@@ -61,30 +61,66 @@ impl Watch {
     /// `spec`: `{"id": {"file": "/abs/path", "regex": "loss ([0-9.]+)",
     /// "every_ms"?: 500, "scale"?: 1, "history"?: 64} | null, ...}`.
     pub fn set(&mut self, spec: &Value) -> Result<usize, String> {
-        let obj = spec.as_object().ok_or("sources must be an object of id -> source")?;
+        let obj = spec
+            .as_object()
+            .ok_or("sources must be an object of id -> source")?;
         let mut new = Vec::new();
         for (id, s) in obj {
-            if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || "_-.:/".contains(c)) {
+            if id.is_empty()
+                || id.len() > 64
+                || !id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_-.:/".contains(c))
+            {
                 return Err(spec_err(id, "ids are 1-64 letters, digits or _ - . : /"));
             }
             if s.is_null() {
                 new.push((id.clone(), None));
                 continue;
             }
-            let file = s.get("file").and_then(Value::as_str).ok_or_else(|| spec_err(id, "needs `file`"))?;
+            let file = s
+                .get("file")
+                .and_then(Value::as_str)
+                .ok_or_else(|| spec_err(id, "needs `file`"))?;
             let file = PathBuf::from(file);
             if !file.is_absolute() {
                 return Err(spec_err(id, "`file` must be an absolute path"));
             }
-            let pattern = s.get("regex").and_then(Value::as_str).ok_or_else(|| spec_err(id, "needs `regex`"))?;
+            let pattern = s
+                .get("regex")
+                .and_then(Value::as_str)
+                .ok_or_else(|| spec_err(id, "needs `regex`"))?;
             let re = Regex::new(pattern).map_err(|e| spec_err(id, e))?;
             if re.captures_len() < 2 {
-                return Err(spec_err(id, "`regex` needs a capture group, e.g. \"loss ([0-9.]+)\""));
+                return Err(spec_err(
+                    id,
+                    "`regex` needs a capture group, e.g. \"loss ([0-9.]+)\"",
+                ));
             }
-            let every = s.get("every_ms").and_then(Value::as_u64).unwrap_or(500).clamp(100, 60_000);
+            let every = s
+                .get("every_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(500)
+                .clamp(100, 60_000);
             let scale = s.get("scale").and_then(Value::as_f64).unwrap_or(1.0);
-            let keep = s.get("history").and_then(Value::as_u64).unwrap_or(64).clamp(2, 128) as usize;
-            new.push((id.clone(), Some(Source { file, re, every: Duration::from_millis(every), scale, keep, offset: None, carry: String::new(), next: Instant::now() })));
+            let keep = s
+                .get("history")
+                .and_then(Value::as_u64)
+                .unwrap_or(64)
+                .clamp(2, 128) as usize;
+            new.push((
+                id.clone(),
+                Some(Source {
+                    file,
+                    re,
+                    every: Duration::from_millis(every),
+                    scale,
+                    keep,
+                    offset: None,
+                    carry: String::new(),
+                    next: Instant::now(),
+                }),
+            ));
         }
         for (id, s) in new {
             self.readings.remove(&id);
@@ -155,9 +191,13 @@ impl Watch {
             })
             .collect();
         for (id, pairs) in bound {
-            let Some(node) = out.node_mut(&id) else { continue };
+            let Some(node) = out.node_mut(&id) else {
+                continue;
+            };
             for (prop, src) in pairs {
-                let Some(r) = self.readings.get(&src) else { continue };
+                let Some(r) = self.readings.get(&src) else {
+                    continue;
+                };
                 let value = if prop == "series" {
                     Json::Arr(r.numbers.iter().map(|v| Json::Num(*v)).collect())
                 } else if TEXT_PROPS.contains(&prop.as_str()) {
@@ -225,10 +265,16 @@ mod tests {
         let path = dir.join("train.log");
         std::fs::write(&path, "step 1 loss 2.5\n").unwrap();
         let mut w = Watch::default();
-        w.set(&json!({ "loss": { "file": path, "regex": "loss ([0-9.]+)", "every_ms": 100 },
-                        "step": { "file": path, "regex": "(step [0-9]+)", "every_ms": 100 } })).unwrap();
+        w.set(
+            &json!({ "loss": { "file": path, "regex": "loss ([0-9.]+)", "every_ms": 100 },
+                        "step": { "file": path, "regex": "(step [0-9]+)", "every_ms": 100 } }),
+        )
+        .unwrap();
         assert!(w.poll());
-        let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
         write!(f, "step 2 loss 2.0\nstep 3 loss 1.").unwrap(); // the last line is still being written
         for s in w.sources.values_mut() {
             s.next = Instant::now();
@@ -244,12 +290,34 @@ mod tests {
         )
         .unwrap();
         let shown = w.fill(&doc);
-        assert_eq!(shown.node("v").unwrap().props.get("value"), Some(&Json::Num(2.0)));
-        assert_eq!(shown.node("c").unwrap().props.get("series").and_then(Json::as_arr).map(<[Json]>::len), Some(2));
-        assert_eq!(shown.node("s").unwrap().props.get("detail"), Some(&Json::Str("step 2".into())));
-        assert!(doc.node("v").unwrap().props.get("value").is_none(), "the agent's document is untouched");
-        assert!(w.set(&json!({ "x": { "file": "rel.log", "regex": "(1)" } })).is_err());
-        assert!(w.set(&json!({ "x": { "file": "/a", "regex": "no group" } })).is_err());
+        assert_eq!(
+            shown.node("v").unwrap().props.get("value"),
+            Some(&Json::Num(2.0))
+        );
+        assert_eq!(
+            shown
+                .node("c")
+                .unwrap()
+                .props
+                .get("series")
+                .and_then(Json::as_arr)
+                .map(<[Json]>::len),
+            Some(2)
+        );
+        assert_eq!(
+            shown.node("s").unwrap().props.get("detail"),
+            Some(&Json::Str("step 2".into()))
+        );
+        assert!(
+            doc.node("v").unwrap().props.get("value").is_none(),
+            "the agent's document is untouched"
+        );
+        assert!(w
+            .set(&json!({ "x": { "file": "rel.log", "regex": "(1)" } }))
+            .is_err());
+        assert!(w
+            .set(&json!({ "x": { "file": "/a", "regex": "no group" } }))
+            .is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

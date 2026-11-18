@@ -2599,6 +2599,7 @@ dependencies = [
  "weave-geometry",
  "weave-scene",
  "weaver-charts",
+ "weaver-icons",
  "weaver-layout",
  "weaver-motion",
 ]
@@ -2615,6 +2616,11 @@ dependencies = [
  "weaver-charts",
  "weaver-genui",
 ]
+
+[[package]]
+name = "weaver-icons"
+version = "0.1.0"
+source = "git+https://github.com/maxmaster55/weaver-icons#841ef1aefe275b92144481496b0f34a0b985709b"
 
 [[package]]
 name = "weaver-layout"

@@ -1,4 +1,4 @@
-//! The system theme for genui windows.
+//! The theme for genui windows.
 //!
 //! Sources, first match wins:
 //! 1. `WEAVER_GENUI_THEME=/path/theme.json`: a flat JSON object of role
@@ -6,11 +6,20 @@
 //!    `accent`, `on-accent`, `ok`, `working`, `attention`, `fault`), plus
 //!    optional `radius-scale`, `border`, `font`, `heading-font`, `mono-font`.
 //!    Dyehouse's resolved JSON can be reduced to this.
-//! 2. Noctalia (`~/.config/noctalia/config.toml`): the active palette under
-//!    `[theme]`, `[shell] font_family` and `corner_radius_scale`, the panel
-//!    border width, `[shell.animation] enabled`, and the font the desktop
-//!    widgets use most for headings.
-//! 3. A neutral dark fallback.
+//! 2. The style: `WEAVER_GENUI_STYLE`, else the first word of
+//!    `~/.config/weaver-genui/style`:
+//!    - `pixel` (the default): weaver-genui's own look, the same as its SVG
+//!      renderer's `Theme::pixel()`: Glowgrid colours, stepped corners, hard
+//!      shadows, cards, Pixelify Sans / Silkscreen / VT323 / IBM Plex Sans,
+//!      and every box drawn on by a pen when it appears.
+//!    - `rune`: a preview of Rune's look (anomalyco/rune): its dark
+//!      tokens, blue accent, rounded cards with a hairline, Inter.
+//!    - `system`: follow the desktop. Noctalia
+//!      (`~/.config/noctalia/config.toml`): the active palette under
+//!      `[theme]`, `[shell] font_family` and `corner_radius_scale`, the panel
+//!      border width, `[shell.animation] enabled`, and the font the desktop
+//!      widgets use most for headings; without Noctalia, a neutral dark
+//!      theme.
 //!
 //! Windows poll the source files and restyle live when they change.
 
@@ -19,6 +28,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+pub use weaver_genui::draw::Corners;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
@@ -29,6 +39,8 @@ pub struct Theme {
     pub raised: Color32,
     pub line: Color32,
     pub text: Color32,
+    /// Titles.
+    pub heading: Color32,
     pub soft: Color32,
     pub accent: Color32,
     pub on_accent: Color32,
@@ -42,8 +54,25 @@ pub struct Theme {
     pub border: f32,
     /// Motion on (false when the desktop turned animation off).
     pub motion: bool,
+    /// Boxes appear drawn by a pen (outline traced, then content revealed).
+    pub drawing: bool,
+    /// Round or pixel-stepped corners for cards and buttons.
+    pub corners: Corners,
+    /// Content tiles sit on cards of this colour (`None`: no cards).
+    pub card: Option<Color32>,
+    /// A hairline around cards.
+    pub card_border: Option<Color32>,
+    /// Hard shadow offset under cards, px (buttons get half); 0 for none.
+    pub shadow: f32,
+    pub shadow_color: Color32,
     pub font: Option<PathBuf>,
     pub heading_font: Option<PathBuf>,
+    /// Small labels and buttons (falls back to the body font).
+    pub label_font: Option<PathBuf>,
+    /// Big numbers (falls back to the heading font).
+    pub number_font: Option<PathBuf>,
+    /// Number size multiplier (pixel number faces read small).
+    pub number_scale: f32,
     pub mono_font: Option<PathBuf>,
     /// Files whose change triggers a reload, with their mtimes.
     pub sources: Vec<(PathBuf, Option<SystemTime>)>,
@@ -62,6 +91,7 @@ impl Default for Theme {
             raised: rgb(0x2a, 0x2e, 0x38),
             line: rgb(0x3d, 0x42, 0x4f),
             text: rgb(0xe6, 0xe8, 0xee),
+            heading: rgb(0xe6, 0xe8, 0xee),
             soft: rgb(0x9a, 0xa0, 0xad),
             accent: rgb(0x6d, 0x8c, 0xff),
             on_accent: Color32::WHITE,
@@ -72,12 +102,107 @@ impl Default for Theme {
             radius: 1.0,
             border: 1.0,
             motion: true,
+            drawing: false,
+            corners: Corners::Round,
+            card: None,
+            card_border: None,
+            shadow: 0.0,
+            shadow_color: Color32::BLACK,
             font: None,
             heading_font: None,
+            label_font: None,
+            number_font: None,
+            number_scale: 1.0,
             mono_font: None,
             sources: Vec::new(),
         }
     }
+}
+
+/// A `#rrggbb` colour from weaver-genui's theme.
+fn genui(c: &str) -> Color32 {
+    hex(c).unwrap_or(Color32::from_rgb(255, 0, 255))
+}
+
+impl Theme {
+    /// weaver-genui's own look: the colours of its SVG renderer's
+    /// `Theme::pixel()` (Glowgrid), stepped corners, hard shadows, cards,
+    /// pixel type and the draw-on entrance.
+    pub fn pixel() -> Theme {
+        let g = weaver_genui::render::Theme::pixel();
+        Theme::from_genui(&g)
+    }
+
+    /// A preview of Rune's look (anomalyco/rune): weaver-genui's
+    /// `Theme::rune()` colours, rounded cards with a hairline edge, Inter.
+    pub fn rune() -> Theme {
+        let g = weaver_genui::render::Theme::rune();
+        Theme {
+            name: "rune".into(),
+            line: genui("#2f3033"),
+            working: genui(&g.accent),
+            radius: (g.radius / 14.0) as f32,
+            border: 1.0,
+            font: font_file("Inter"),
+            heading_font: font_file("Inter"),
+            label_font: font_file("Inter"),
+            number_font: font_file("Inter"),
+            number_scale: 1.0,
+            mono_font: font_file("Geist Mono").or_else(|| font_file("DejaVu Sans Mono")),
+            ..Theme::from_genui(&g)
+        }
+    }
+
+    /// Colours, corners, shadow and cards from one of weaver-genui's SVG
+    /// themes, with the pixel fonts.
+    fn from_genui(g: &weaver_genui::render::Theme) -> Theme {
+        Theme {
+            name: "pixel".into(),
+            bg: genui(&g.background),
+            inset: genui(&g.code_background),
+            raised: genui(&g.surface_alt),
+            line: genui("#3b2a3f"),
+            text: genui(&g.text),
+            heading: genui(&g.heading),
+            soft: genui(&g.muted),
+            accent: genui(&g.accent),
+            on_accent: genui(&g.on_accent),
+            ok: genui(&g.good),
+            working: genui("#4bc6e9"),
+            attention: genui(&g.warn),
+            fault: genui(&g.bad),
+            radius: 0.0,
+            border: 2.0,
+            motion: true,
+            drawing: true,
+            corners: g.corners,
+            card: Some(genui(&g.surface)),
+            card_border: g.card_border.as_deref().and_then(hex),
+            shadow: g.shadow as f32,
+            shadow_color: genui(&g.shadow_color),
+            font: font_file("IBM Plex Sans"),
+            heading_font: font_file("Pixelify Sans"),
+            label_font: font_file("Silkscreen"),
+            number_font: font_file("VT323"),
+            number_scale: 1.3,
+            mono_font: font_file("VT323"),
+            sources: Vec::new(),
+        }
+    }
+}
+
+/// The style asked for: `WEAVER_GENUI_STYLE`, else the first word of
+/// `~/.config/weaver-genui/style`, else `pixel`.
+pub fn style() -> (String, Option<(PathBuf, Option<SystemTime>)>) {
+    if let Ok(style) = std::env::var("WEAVER_GENUI_STYLE") {
+        return (style.trim().to_lowercase(), None);
+    }
+    let path = config_home().join("weaver-genui").join("style");
+    let chosen = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| s.split_whitespace().next().map(str::to_lowercase));
+    let when = mtime(&path);
+    (chosen.unwrap_or_else(|| "pixel".into()), Some((path, when)))
 }
 
 /// `#rrggbb` (or `#rrggbbaa`, alpha ignored).
@@ -123,13 +248,26 @@ fn config_home() -> PathBuf {
 }
 
 impl Theme {
-    /// Loads the system theme (see the module docs).
+    /// Loads the theme (see the module docs).
     pub fn load() -> Theme {
         if let Some(path) = std::env::var_os("WEAVER_GENUI_THEME").map(PathBuf::from) {
             if let Some(theme) = Theme::from_json_file(&path) {
                 return theme;
             }
         }
+        let (style, source) = style();
+        let mut theme = match style.as_str() {
+            "system" => Theme::system(),
+            "rune" => Theme::rune(),
+            _ => Theme::pixel(),
+        };
+        // A change to the style file restyles open windows.
+        theme.sources.extend(source);
+        theme
+    }
+
+    /// The desktop's theme: Noctalia, else a neutral dark one.
+    pub fn system() -> Theme {
         let noctalia = config_home().join("noctalia");
         if let Some(theme) = Theme::from_noctalia(&noctalia) {
             return theme;
@@ -161,6 +299,7 @@ impl Theme {
             raised: c("raised").unwrap_or(d.raised),
             line: c("line").unwrap_or(d.line),
             text: c("text").unwrap_or(d.text),
+            heading: c("heading").or(c("text")).unwrap_or(d.text),
             soft: c("text-soft").unwrap_or(d.soft),
             accent: c("accent").unwrap_or(d.accent),
             on_accent: c("on-accent").unwrap_or(d.on_accent),
@@ -181,6 +320,7 @@ impl Theme {
             heading_font: font("heading-font"),
             mono_font: font("mono-font"),
             sources: vec![(path.to_path_buf(), mtime(path))],
+            ..d
         })
     }
 
@@ -256,6 +396,7 @@ impl Theme {
             raised: c("mSurfaceVariant").unwrap_or(d.raised),
             line: c("mOutline").unwrap_or(d.line),
             text: c("mOnSurface").unwrap_or(d.text),
+            heading: c("mOnSurface").unwrap_or(d.text),
             soft: c("mOnSurfaceVariant").unwrap_or(d.soft),
             accent: c("mPrimary").unwrap_or(d.accent),
             on_accent: c("mOnPrimary").unwrap_or(d.on_accent),
@@ -278,6 +419,7 @@ impl Theme {
                 (config_path.clone(), mtime(&config_path)),
                 (palette_path.clone(), mtime(&palette_path)),
             ],
+            ..d
         })
     }
 
@@ -318,9 +460,16 @@ impl Theme {
             .get(&FontFamily::Proportional)
             .cloned()
             .unwrap_or_default();
-        let heading = FontFamily::Name("heading".into());
-        defs.families.insert(heading.clone(), proportional);
-        add("theme-heading", &self.heading_font, heading, &mut defs);
+        // Each role falls back to the body font (then egui's own).
+        for (family, name, path) in [
+            ("heading", "theme-heading", &self.heading_font),
+            ("label", "theme-label", &self.label_font),
+            ("number", "theme-number", &self.number_font),
+        ] {
+            let family = FontFamily::Name(family.into());
+            defs.families.insert(family.clone(), proportional.clone());
+            add(name, path, family, &mut defs);
+        }
         defs
     }
 }

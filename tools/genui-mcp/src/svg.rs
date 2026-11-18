@@ -26,13 +26,21 @@ fn fonts(t: &Theme) -> Fonts {
             if let Some(path) = &t.font {
                 if let Ok(data) = std::fs::read(path) {
                     db.load_font_data(data);
-                    family = db.faces().next().and_then(|f| f.families.first()).map(|f| f.0.clone());
+                    family = db
+                        .faces()
+                        .next()
+                        .and_then(|f| f.families.first())
+                        .map(|f| f.0.clone());
                 }
             }
             for data in egui::FontDefinitions::default().font_data.values() {
                 db.load_font_data(data.font.to_vec());
             }
-            let fallback = db.faces().last().and_then(|f| f.families.first()).map(|f| f.0.clone());
+            let fallback = db
+                .faces()
+                .last()
+                .and_then(|f| f.families.first())
+                .map(|f| f.0.clone());
             let family = family.or(fallback).unwrap_or_else(|| "sans-serif".into());
             db.set_sans_serif_family(family.clone());
             (Arc::new(db), family)
@@ -53,7 +61,13 @@ pub struct Raster {
 }
 
 impl Raster {
-    pub fn texture(&self, ctx: &egui::Context, svg: &str, size: EVec2, t: &Theme) -> Option<TextureId> {
+    pub fn texture(
+        &self,
+        ctx: &egui::Context,
+        svg: &str,
+        size: EVec2,
+        t: &Theme,
+    ) -> Option<TextureId> {
         let ppp = ctx.pixels_per_point();
         let q = |v: f32| (((v * ppp) / 2.0).round() as u32 * 2).clamp(2, 4096);
         let (w, h) = (q(size.x), q(size.y));
@@ -64,7 +78,10 @@ impl Raster {
         if let Some(tex) = cache.get(&key) {
             return Some(tex.id());
         }
-        let opt = usvg::Options { fontdb: fonts(t).0, ..Default::default() };
+        let opt = usvg::Options {
+            fontdb: fonts(t).0,
+            ..Default::default()
+        };
         let tree = usvg::Tree::from_str(svg, &opt).ok()?;
         let mut pix = tiny_skia::Pixmap::new(w, h)?;
         let s = tree.size();

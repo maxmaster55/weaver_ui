@@ -53,6 +53,7 @@ mod catalog;
 mod dialog;
 mod diff;
 mod document;
+pub mod draw;
 mod error;
 mod focus;
 mod history;

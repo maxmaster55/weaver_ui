@@ -70,3 +70,7 @@ weaver-tasks = { git = "https://github.com/maxmaster55/weaver-tasks" }
 [[example]]
 name = "gallery"
 required-features = ["svg", "motion"]
+
+[[example]]
+name = "themes"
+required-features = ["svg", "motion"]

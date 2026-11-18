@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use weaver_layout::AnimatedLayout;
-use weaver_motion::{Animated, Easing, MotionToken, SpringConfig, Tween, TweenConfig};
+use weaver_motion::{Animated, MotionToken, SpringConfig, Tween};
 
 use super::{static_views, FocusRing, SvgRenderer, View};
 use crate::layout::Rect;
@@ -95,15 +95,7 @@ struct Appear {
     starts_at: f64,
 }
 
-/// How long drawing one node takes, in seconds: slow enough to watch the
-/// pen go round.
-const DRAW_SECONDS: f64 = 1.8;
-
-/// The draw-on tween runs at an even pace; each phase of the drawing (the
-/// line, the reveal, the sheen) eases itself in and out.
-fn draw_config() -> TweenConfig {
-    TweenConfig::new(DRAW_SECONDS).with_easing(Easing::Linear)
-}
+use crate::draw::draw_config;
 
 /// Animates a document as it is shown and changed.
 ///
@@ -182,7 +174,7 @@ impl Scene {
                 .spring_config()
                 .expect("spatial tokens are springs"),
             clock: 0.0,
-            stagger: 0.14,
+            stagger: crate::draw::DRAW_STAGGER,
             reduced_motion: false,
         }
     }

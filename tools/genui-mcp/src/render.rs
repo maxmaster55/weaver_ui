@@ -3,7 +3,7 @@
 //! animation is not used: every movement comes from `TileMotion`.
 
 use crate::model::Shared;
-use crate::theme::Theme;
+use crate::theme::{Corners, Theme};
 use eframe::egui::{
     self, epaint::TextShape, text::Fonts, Color32, FontFamily, FontId, Galley, Key, Pos2,
     Rect as ERect, Stroke, Vec2 as EVec2, ViewportCommand,
@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
+use weaver_genui::draw::{self, Phases};
 use weaver_genui::motion::{NodeFrame, Rect};
 use weaver_genui::tiles::Interaction;
 use weaver_genui::{Json, Node};
@@ -20,6 +21,11 @@ use weaver_genui::{Json, Node};
 pub const MARGIN: f32 = 16.0;
 const PAD_X: f32 = 8.0;
 const PAD_Y: f32 = 6.0;
+const CARD_PAD_X: f32 = 16.0;
+const CARD_PAD_Y: f32 = 14.0;
+/// Corner radius of cards and of buttons (pixel corners step from these).
+const CARD_RADIUS: f32 = 14.0;
+const BUTTON_RADIUS: f32 = 8.0;
 const MAX_LINES: usize = 40;
 
 fn state_color(t: &Theme, state: &str) -> Color32 {
@@ -114,14 +120,19 @@ fn has_action(node: &Node, on: &str) -> bool {
     node.actions
         .as_ref()
         .and_then(Json::as_arr)
-        .is_some_and(|a| a.iter().any(|x| x.get("on").and_then(Json::as_str) == Some(on)))
+        .is_some_and(|a| {
+            a.iter()
+                .any(|x| x.get("on").and_then(Json::as_str) == Some(on))
+        })
 }
 
 fn path_points(cmds: &[weaver_charts::PathCmd]) -> Vec<Pos2> {
     use weaver_charts::PathCmd as P;
     cmds.iter()
         .filter_map(|c| match *c {
-            P::MoveTo(x, y) | P::LineTo(x, y) | P::CubicTo(_, _, _, _, x, y) => Some(Pos2::new(x as f32, y as f32)),
+            P::MoveTo(x, y) | P::LineTo(x, y) | P::CubicTo(_, _, _, _, x, y) => {
+                Some(Pos2::new(x as f32, y as f32))
+            }
             _ => None,
         })
         .collect()
@@ -141,24 +152,46 @@ fn chart_theme(t: &Theme) -> weaver_charts::Theme {
         label: hex(t.soft),
         track: hex(t.raised),
         value: hex(t.text),
-        series: [t.accent, t.ok, t.attention, t.working, t.fault, t.soft].iter().map(|c| hex(*c)).collect(),
+        series: [t.accent, t.ok, t.attention, t.working, t.fault, t.soft]
+            .iter()
+            .map(|c| hex(*c))
+            .collect(),
         font: crate::svg::family(t),
     }
 }
 
+/// A chart's hover/click region: the zone, its index, its label and where
+/// its tooltip points.
+type ChartZone = (Zone, usize, String, Option<Pos2>);
+
 /// A chart node as SVG (weaver-charts, without the centre text of donuts,
 /// which is drawn natively), plus hover/click regions in chart coordinates.
-fn chart_parts(cx: &Cx, node: &Node, w: f32, h: f32) -> (String, Vec<(Zone, usize, String, Option<Pos2>)>, Option<(String, String)>) {
+fn chart_parts(
+    cx: &Cx,
+    node: &Node,
+    w: f32,
+    h: f32,
+) -> (String, Vec<ChartZone>, Option<(String, String)>) {
     let series: Vec<f64> = prop(node, "series")
         .and_then(Json::as_arr)
-        .map(|a| a.iter().filter_map(Json::as_f64).filter(|v| v.is_finite()).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Json::as_f64)
+                .filter(|v| v.is_finite())
+                .collect()
+        })
         .unwrap_or_default();
     let labels: Vec<String> = prop(node, "labels")
         .and_then(Json::as_arr)
         .map(|a| a.iter().map(scalar).collect())
         .unwrap_or_default();
     let unit = prop_str(node, "unit");
-    let name_of = |i: usize| labels.get(i).cloned().unwrap_or_else(|| format!("#{}", i + 1));
+    let name_of = |i: usize| {
+        labels
+            .get(i)
+            .cloned()
+            .unwrap_or_else(|| format!("#{}", i + 1))
+    };
     let kind = prop_str(node, "kind");
     let chart = match kind {
         "donut" => {
@@ -174,14 +207,26 @@ fn chart_parts(cx: &Cx, node: &Node, w: f32, h: f32) -> (String, Vec<(Zone, usiz
                 "area" => weaver_charts::Chart::area(),
                 _ => weaver_charts::Chart::line(),
             };
-            base.series(prop_str(node, "label").to_owned(), series.clone()).labels(labels.clone()).legend(false).smooth(cx.t.radius > 0.0)
+            base.series(prop_str(node, "label").to_owned(), series.clone())
+                .labels(labels.clone())
+                .legend(false)
+                .smooth(cx.t.radius > 0.0)
         }
     }
     .size(w.max(1.0) as f64, h.max(1.0) as f64);
     let mut shapes = chart.shapes();
     let mut regions = Vec::new();
     let mut centre = None;
-    let tip = |i: usize| format!("{}  {} {}", name_of(i), series.get(i).map_or(String::new(), |v| fmt_value(*v, *v)), unit).trim().to_owned();
+    let tip = |i: usize| {
+        format!(
+            "{}  {} {}",
+            name_of(i),
+            series.get(i).map_or(String::new(), |v| fmt_value(*v, *v)),
+            unit
+        )
+        .trim()
+        .to_owned()
+    };
     match kind {
         "donut" => {
             shapes.retain(|s| !matches!(s, weaver_charts::Shape::Text { .. }));
@@ -194,7 +239,12 @@ fn chart_parts(cx: &Cx, node: &Node, w: f32, h: f32) -> (String, Vec<(Zone, usiz
                 }
                 let sweep = (std::f64::consts::TAU * v / total) as f32;
                 let pct = 100.0 * v / total;
-                regions.push((Zone::Ring(c, outer * 0.62, outer, a, a + sweep), i, format!("{}  {:.1}%", tip(i), pct), None));
+                regions.push((
+                    Zone::Ring(c, outer * 0.62, outer, a, a + sweep),
+                    i,
+                    format!("{}  {:.1}%", tip(i), pct),
+                    None,
+                ));
                 a += sweep;
             }
             if let Some((i, top)) = series.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)) {
@@ -207,34 +257,68 @@ fn chart_parts(cx: &Cx, node: &Node, w: f32, h: f32) -> (String, Vec<(Zone, usiz
             let bars: Vec<ERect> = shapes
                 .iter()
                 .filter_map(|s| match *s {
-                    weaver_charts::Shape::Rect { x, y, width, height, role: weaver_charts::Role::SeriesFill(_), .. } => {
-                        Some(ERect::from_min_size(Pos2::new(x as f32, y as f32), EVec2::new(width as f32, height as f32)))
-                    }
+                    weaver_charts::Shape::Rect {
+                        x,
+                        y,
+                        width,
+                        height,
+                        role: weaver_charts::Role::SeriesFill(_),
+                        ..
+                    } => Some(ERect::from_min_size(
+                        Pos2::new(x as f32, y as f32),
+                        EVec2::new(width as f32, height as f32),
+                    )),
                     _ => None,
                 })
                 .collect();
             for (i, r) in bars.into_iter().enumerate() {
-                regions.push((Zone::Rect(ERect::from_x_y_ranges(r.x_range(), 0.0..=r.max.y)), i, tip(i), None));
+                regions.push((
+                    Zone::Rect(ERect::from_x_y_ranges(r.x_range(), 0.0..=r.max.y)),
+                    i,
+                    tip(i),
+                    None,
+                ));
             }
         }
         _ => {
             let pts = shapes
                 .iter()
                 .find_map(|s| match s {
-                    weaver_charts::Shape::Path { cmds, role: weaver_charts::Role::SeriesStroke(0), .. } => Some(path_points(cmds)),
+                    weaver_charts::Shape::Path {
+                        cmds,
+                        role: weaver_charts::Role::SeriesStroke(0),
+                        ..
+                    } => Some(path_points(cmds)),
                     _ => None,
                 })
                 .unwrap_or_default();
             if pts.len() == series.len() {
                 for (i, p) in pts.iter().enumerate() {
-                    let l = if i == 0 { p.x - 8.0 } else { (pts[i - 1].x + p.x) / 2.0 };
-                    let r = if i + 1 == pts.len() { p.x + 8.0 } else { (pts[i + 1].x + p.x) / 2.0 };
-                    regions.push((Zone::Rect(ERect::from_x_y_ranges(l..=r, 0.0..=h)), i, tip(i), Some(*p)));
+                    let l = if i == 0 {
+                        p.x - 8.0
+                    } else {
+                        (pts[i - 1].x + p.x) / 2.0
+                    };
+                    let r = if i + 1 == pts.len() {
+                        p.x + 8.0
+                    } else {
+                        (pts[i + 1].x + p.x) / 2.0
+                    };
+                    regions.push((
+                        Zone::Rect(ERect::from_x_y_ranges(l..=r, 0.0..=h)),
+                        i,
+                        tip(i),
+                        Some(*p),
+                    ));
                 }
             }
         }
     }
-    (weaver_charts::to_svg(&shapes, w as f64, h as f64, &chart_theme(cx.t)), regions, centre)
+    (
+        weaver_charts::to_svg(&shapes, w as f64, h as f64, &chart_theme(cx.t)),
+        regions,
+        centre,
+    )
 }
 
 fn prop<'a>(node: &'a Node, key: &str) -> Option<&'a Json> {
@@ -308,10 +392,31 @@ impl Cx<'_> {
             wrap.max(10.0),
         )
     }
+    /// Small labels and buttons: the theme's label face.
+    fn label(&self, text: impl Into<String>, size: f32, color: Color32, wrap: f32) -> Arc<Galley> {
+        self.fonts.layout(
+            text.into(),
+            FontId::new(size, FontFamily::Name("label".into())),
+            color,
+            wrap.max(10.0),
+        )
+    }
+    /// Big numbers: the theme's number face, at its scale.
+    fn number(&self, text: impl Into<String>, size: f32, color: Color32, wrap: f32) -> Arc<Galley> {
+        self.fonts.layout(
+            text.into(),
+            FontId::new(
+                size * self.t.number_scale,
+                FontFamily::Name("number".into()),
+            ),
+            color,
+            wrap.max(10.0),
+        )
+    }
     fn mono(&self, text: impl Into<String>, size: f32, color: Color32, wrap: f32) -> Arc<Galley> {
         self.fonts.layout(
             text.into(),
-            FontId::new(size, FontFamily::Monospace),
+            FontId::new(size * self.t.number_scale, FontFamily::Monospace),
             color,
             // Narrow row columns can leave a negative width.
             wrap.max(10.0),
@@ -323,9 +428,10 @@ impl Cx<'_> {
 /// is the animated `(value, target)` when drawing.
 fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, f32) {
     let mut items = Vec::new();
-    let cw = (w - 2.0 * PAD_X).max(10.0);
-    let x = PAD_X;
-    let mut y = PAD_Y;
+    let (pad_x, pad_y) = pads(cx.t, node);
+    let cw = (w - 2.0 * pad_x).max(10.0);
+    let x = pad_x;
+    let mut y = pad_y;
     let put = |items: &mut Vec<Item>, y: &mut f32, x: f32, g: Arc<Galley>, gap: f32| {
         let h = g.size().y;
         items.push(Item::Text(Pos2::new(x, *y), g));
@@ -348,7 +454,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             &mut items,
             &mut y,
             x,
-            cx.heading(prop_str(node, "text"), 17.0, cx.t.text, cw),
+            cx.heading(prop_str(node, "text"), 20.0, cx.t.heading, cw),
             0.0,
         ),
         "text" | "markdown" => {
@@ -361,10 +467,10 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             put(&mut items, &mut y, x, g, 0.0);
         }
         "status" => {
-            let label = cx.text(prop_str(node, "label"), 12.0, cx.t.soft, cw);
+            let label = cx.label(prop_str(node, "label"), 11.0, cx.t.soft, cw);
             let state = prop_str(node, "state");
             let color = state_color(cx.t, state);
-            let pill = cx.text(state, 12.0, color, f32::INFINITY);
+            let pill = cx.label(state, 11.0, color, f32::INFINITY);
             let line = 20.0;
             let lw = label.size().x;
             items.push(Item::Text(
@@ -398,7 +504,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                 &mut items,
                 &mut y,
                 x,
-                cx.text(prop_str(node, "label"), 12.0, cx.t.soft, cw),
+                cx.label(prop_str(node, "label"), 11.0, cx.t.soft, cw),
                 2.0,
             );
             let shown = match prop(node, "value") {
@@ -419,7 +525,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                 &mut items,
                 &mut y,
                 x,
-                cx.text(text, 24.0, cx.t.text, cw),
+                cx.number(text, 24.0, cx.t.text, cw),
                 0.0,
             );
         }
@@ -453,13 +559,13 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             } else {
                 format!("{:.0}%", t * 100.0)
             };
-            let pct = cx.text(readout, 12.0, cx.t.text, f32::INFINITY);
+            let pct = cx.number(readout, 12.0, cx.t.text, f32::INFINITY);
             items.push(Item::Text(Pos2::new(x + cw - pct.size().x, y), pct));
             put(
                 &mut items,
                 &mut y,
                 x,
-                cx.text(prop_str(node, "label"), 12.0, cx.t.soft, cw - 60.0),
+                cx.label(prop_str(node, "label"), 11.0, cx.t.soft, cw - 60.0),
                 5.0,
             );
             let color = if node.type_id == "meter" {
@@ -596,7 +702,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             let col_w = cw / n;
             let mut row_h = 0.0f32;
             for (i, c) in columns.iter().enumerate() {
-                let g = cx.text(*c, 12.0, cx.t.soft, col_w - 6.0);
+                let g = cx.label(*c, 11.0, cx.t.soft, col_w - 6.0);
                 row_h = row_h.max(g.size().y);
                 items.push(Item::Text(Pos2::new(x + i as f32 * col_w, y), g));
             }
@@ -626,43 +732,81 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             // Drawn natively: the arc follows the animated value and the
             // number stays crisp while it counts.
             let (v, _) = num_value();
-            let (min, max) = (prop_num(node, "min").unwrap_or(0.0), prop_num(node, "max").unwrap_or(100.0));
+            let (min, max) = (
+                prop_num(node, "min").unwrap_or(0.0),
+                prop_num(node, "max").unwrap_or(100.0),
+            );
             let h = 130.0;
             let c = Pos2::new(x + cw / 2.0, y + h / 2.0 + h * 0.06);
             let r = cw.min(h) / 2.0 - 12.0;
             let thick = r * 0.2;
             let (a0, sweep) = (0.75 * std::f32::consts::PI, 1.5 * std::f32::consts::PI);
-            let f = if max > min { ((v - min) / (max - min)).clamp(0.0, 1.0) as f32 } else { 0.0 };
+            let f = if max > min {
+                ((v - min) / (max - min)).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
             items.push(Item::Arc(c, r, a0, a0 + sweep, thick, cx.t.raised));
             if f > 0.0 {
                 items.push(Item::Arc(c, r, a0, a0 + sweep * f, thick, cx.t.accent));
             }
-            let num = cx.heading(format!("{}{}", fmt_value(v, prop_num(node, "value").unwrap_or(v)), prop_str(node, "unit")), (r * 0.4).round(), cx.t.text, f32::INFINITY);
-            let lab = cx.text(prop_str(node, "label"), 11.0, cx.t.soft, r * 1.6);
+            let num = cx.number(
+                format!(
+                    "{}{}",
+                    fmt_value(v, prop_num(node, "value").unwrap_or(v)),
+                    prop_str(node, "unit")
+                ),
+                (r * 0.4).round(),
+                cx.t.text,
+                f32::INFINITY,
+            );
+            let lab = cx.label(prop_str(node, "label"), 10.0, cx.t.soft, r * 1.6);
             let ny = c.y - num.size().y * 0.62;
-            items.push(Item::Text(Pos2::new(c.x - lab.size().x / 2.0, ny + num.size().y), lab));
+            items.push(Item::Text(
+                Pos2::new(c.x - lab.size().x / 2.0, ny + num.size().y),
+                lab,
+            ));
             items.push(Item::Text(Pos2::new(c.x - num.size().x / 2.0, ny), num));
             y += h;
         }
         "chart" => {
             if prop_str(node, "kind") != "donut" {
                 // Header: label on the left, the latest value on the right (trends only).
-                let series = prop(node, "series").and_then(Json::as_arr).filter(|_| prop_str(node, "kind") != "bar");
+                let series = prop(node, "series")
+                    .and_then(Json::as_arr)
+                    .filter(|_| prop_str(node, "kind") != "bar");
                 if let Some(last) = series.and_then(|a| a.iter().rev().find_map(Json::as_f64)) {
-                    let r = cx.text(format!("{} {}", fmt_value(last, last), prop_str(node, "unit")), 12.0, cx.t.text, f32::INFINITY);
+                    let r = cx.text(
+                        format!("{} {}", fmt_value(last, last), prop_str(node, "unit")),
+                        12.0,
+                        cx.t.text,
+                        f32::INFINITY,
+                    );
                     items.push(Item::Text(Pos2::new(x + cw - r.size().x, y), r));
                 }
-                put(&mut items, &mut y, x, cx.text(prop_str(node, "label"), 12.0, cx.t.soft, cw - 80.0), 2.0);
+                put(
+                    &mut items,
+                    &mut y,
+                    x,
+                    cx.label(prop_str(node, "label"), 11.0, cx.t.soft, cw - 80.0),
+                    2.0,
+                );
             }
             let h = 150.0;
             let (svg, regions, centre) = chart_parts(cx, node, cw, h);
-            items.push(Item::Svg(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, h)), Arc::new(svg)));
+            items.push(Item::Svg(
+                ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, h)),
+                Arc::new(svg),
+            ));
             if let Some((big, small)) = centre {
                 let c = Pos2::new(x + cw / 2.0, y + h / 2.0);
-                let g = cx.heading(big, 22.0, cx.t.text, f32::INFINITY);
+                let g = cx.number(big, 22.0, cx.t.text, f32::INFINITY);
                 let l = cx.text(small, 11.0, cx.t.soft, 90.0);
                 let top = c.y - (g.size().y + l.size().y) / 2.0;
-                items.push(Item::Text(Pos2::new(c.x - l.size().x / 2.0, top + g.size().y), l));
+                items.push(Item::Text(
+                    Pos2::new(c.x - l.size().x / 2.0, top + g.size().y),
+                    l,
+                ));
                 items.push(Item::Text(Pos2::new(c.x - g.size().x / 2.0, top), g));
             }
             let off = EVec2::new(x, y);
@@ -671,31 +815,67 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                     Zone::Rect(r) => Zone::Rect(r.translate(off)),
                     Zone::Ring(c, r0, r1, a0, a1) => Zone::Ring(c + off, r0, r1, a0, a1),
                 };
-                items.push(Item::Region(zone, i, Some(cx.text(tip, 12.0, cx.t.text, f32::INFINITY)), mark.map(|p| p + off), has_action(node, "select")));
+                items.push(Item::Region(
+                    zone,
+                    i,
+                    Some(cx.text(tip, 12.0, cx.t.text, f32::INFINITY)),
+                    mark.map(|p| p + off),
+                    has_action(node, "select"),
+                ));
             }
             y += h;
         }
         "diagram" => {
             title(&mut items, &mut y, "title");
-            let nodes: Vec<String> = prop(node, "nodes").and_then(Json::as_arr).map(|a| a.iter().map(scalar).collect()).unwrap_or_default();
+            let nodes: Vec<String> = prop(node, "nodes")
+                .and_then(Json::as_arr)
+                .map(|a| a.iter().map(scalar).collect())
+                .unwrap_or_default();
             let n = nodes.len().max(1) as f32;
             let gap = 26.0;
             let bw = (cw - (n - 1.0) * gap) / n;
             let across = prop_str(node, "direction") != "down" && bw >= 64.0;
             let ink = cx.t.soft;
             if across {
-                let gs: Vec<_> = nodes.iter().map(|t| cx.text(t.clone(), 13.0, cx.t.text, bw - 12.0)).collect();
+                let gs: Vec<_> = nodes
+                    .iter()
+                    .map(|t| cx.text(t.clone(), 13.0, cx.t.text, bw - 12.0))
+                    .collect();
                 let bh = gs.iter().map(|g| g.size().y).fold(0.0, f32::max) + 16.0;
                 for (i, g) in gs.into_iter().enumerate() {
                     let bx = x + i as f32 * (bw + gap);
-                    items.push(Item::Frame(ERect::from_min_size(Pos2::new(bx, y), EVec2::new(bw, bh)), cx.t.raised, cx.t.line));
-                    items.push(Item::Region(Zone::Rect(ERect::from_min_size(Pos2::new(bx, y), EVec2::new(bw, bh))), i, None, None, has_action(node, "select")));
-                    items.push(Item::Text(Pos2::new(bx + (bw - g.size().x) / 2.0, y + (bh - g.size().y) / 2.0), g));
+                    items.push(Item::Frame(
+                        ERect::from_min_size(Pos2::new(bx, y), EVec2::new(bw, bh)),
+                        cx.t.raised,
+                        cx.t.line,
+                    ));
+                    items.push(Item::Region(
+                        Zone::Rect(ERect::from_min_size(Pos2::new(bx, y), EVec2::new(bw, bh))),
+                        i,
+                        None,
+                        None,
+                        has_action(node, "select"),
+                    ));
+                    items.push(Item::Text(
+                        Pos2::new(bx + (bw - g.size().x) / 2.0, y + (bh - g.size().y) / 2.0),
+                        g,
+                    ));
                     if i > 0 {
                         let my = y + bh / 2.0;
                         let (x0, x1) = (bx - gap + 3.0, bx - 3.0);
-                        items.push(Item::Seg(vec![Pos2::new(x0, my), Pos2::new(x1 - 6.0, my)], ink, 1.5));
-                        items.push(Item::Tri([Pos2::new(x1, my), Pos2::new(x1 - 7.0, my - 4.5), Pos2::new(x1 - 7.0, my + 4.5)], ink));
+                        items.push(Item::Seg(
+                            vec![Pos2::new(x0, my), Pos2::new(x1 - 6.0, my)],
+                            ink,
+                            1.5,
+                        ));
+                        items.push(Item::Tri(
+                            [
+                                Pos2::new(x1, my),
+                                Pos2::new(x1 - 7.0, my - 4.5),
+                                Pos2::new(x1 - 7.0, my + 4.5),
+                            ],
+                            ink,
+                        ));
                     }
                 }
                 y += bh;
@@ -703,15 +883,39 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                 for (i, t) in nodes.iter().enumerate() {
                     if i > 0 {
                         let mx = x + cw / 2.0;
-                        items.push(Item::Seg(vec![Pos2::new(mx, y + 3.0), Pos2::new(mx, y + 13.0)], ink, 1.5));
-                        items.push(Item::Tri([Pos2::new(mx, y + 19.0), Pos2::new(mx - 4.5, y + 12.0), Pos2::new(mx + 4.5, y + 12.0)], ink));
+                        items.push(Item::Seg(
+                            vec![Pos2::new(mx, y + 3.0), Pos2::new(mx, y + 13.0)],
+                            ink,
+                            1.5,
+                        ));
+                        items.push(Item::Tri(
+                            [
+                                Pos2::new(mx, y + 19.0),
+                                Pos2::new(mx - 4.5, y + 12.0),
+                                Pos2::new(mx + 4.5, y + 12.0),
+                            ],
+                            ink,
+                        ));
                         y += 22.0;
                     }
                     let g = cx.text(t.clone(), 13.0, cx.t.text, cw - 16.0);
                     let bh = g.size().y + 14.0;
-                    items.push(Item::Frame(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, bh)), cx.t.raised, cx.t.line));
-                    items.push(Item::Region(Zone::Rect(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, bh))), i, None, None, has_action(node, "select")));
-                    items.push(Item::Text(Pos2::new(x + (cw - g.size().x) / 2.0, y + 7.0), g));
+                    items.push(Item::Frame(
+                        ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, bh)),
+                        cx.t.raised,
+                        cx.t.line,
+                    ));
+                    items.push(Item::Region(
+                        Zone::Rect(ERect::from_min_size(Pos2::new(x, y), EVec2::new(cw, bh))),
+                        i,
+                        None,
+                        None,
+                        has_action(node, "select"),
+                    ));
+                    items.push(Item::Text(
+                        Pos2::new(x + (cw - g.size().x) / 2.0, y + 7.0),
+                        g,
+                    ));
                     y += bh;
                 }
             }
@@ -729,7 +933,7 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             } else {
                 cx.t.text
             };
-            let g = cx.text(prop_str(node, "label"), 14.0, color, f32::INFINITY);
+            let g = cx.label(prop_str(node, "label"), 12.0, color, f32::INFINITY);
             let r = ERect::from_min_size(Pos2::new(x, y), EVec2::new(g.size().x + 28.0, 30.0));
             items.push(Item::Button(r, "press", g, style));
             y += 30.0;
@@ -779,8 +983,8 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
                 y += r.height() + 8.0;
             }
             let half = (cw - 18.0) / 2.0;
-            let approve = cx.text("Approve", 14.0, cx.t.on_accent, f32::INFINITY);
-            let deny = cx.text("Deny", 14.0, cx.t.text, f32::INFINITY);
+            let approve = cx.label("Approve", 12.0, cx.t.on_accent, f32::INFINITY);
+            let deny = cx.label("Deny", 12.0, cx.t.text, f32::INFINITY);
             items.push(Item::Button(
                 ERect::from_min_size(Pos2::new(x + 10.0, y), EVec2::new(half, 30.0)),
                 "approve",
@@ -818,20 +1022,41 @@ fn leaf(cx: &Cx, node: &Node, w: f32, value: Option<(f64, f64)>) -> (Vec<Item>, 
             );
         }
     }
-    (items, y + PAD_Y)
+    (items, y + pad_y)
+}
+
+/// Whether a leaf sits on a card (when the theme has cards): everything but
+/// titles, prose and controls.
+fn on_card(t: &Theme, node: &Node) -> bool {
+    t.card.is_some()
+        && !matches!(
+            node.type_id.as_str(),
+            "heading" | "text" | "markdown" | "button" | "toggle"
+        )
+}
+
+/// A leaf's inner padding: roomier on a card.
+fn pads(t: &Theme, node: &Node) -> (f32, f32) {
+    if on_card(t, node) {
+        (CARD_PAD_X, CARD_PAD_Y)
+    } else {
+        (PAD_X, PAD_Y)
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Layout
 // ---------------------------------------------------------------------------
 
-fn gap(node: &Node) -> f32 {
-    match prop_str(node, "gap") {
+fn gap(t: &Theme, node: &Node) -> f32 {
+    let gap = match prop_str(node, "gap") {
         "none" => 0.0,
         "small" => 6.0,
         "large" => 16.0,
         _ => 10.0,
-    }
+    };
+    // Room for the hard shadow under cards.
+    gap + t.shadow
 }
 
 fn padding(node: &Node) -> f32 {
@@ -852,7 +1077,7 @@ fn lay(cx: &Cx, node: &Node, x: f32, y: f32, w: f32, out: &mut Vec<(String, ERec
     let pad = padding(node);
     let h = if node.type_id == "row" {
         let n = node.children.len().max(1) as f32;
-        let g = gap(node);
+        let g = gap(cx.t, node);
         let cw = (w - 2.0 * pad - g * (n - 1.0)) / n;
         let mut h: f32 = 0.0;
         for (i, child) in node.children.iter().enumerate() {
@@ -867,7 +1092,7 @@ fn lay(cx: &Cx, node: &Node, x: f32, y: f32, w: f32, out: &mut Vec<(String, ERec
         }
         h + 2.0 * pad
     } else if node.type_id == "column" {
-        let g = gap(node);
+        let g = gap(cx.t, node);
         let mut cy = y + pad;
         for (i, child) in node.children.iter().enumerate() {
             if i > 0 {
@@ -961,6 +1186,7 @@ impl View {
             self.styled = true;
             ctx.set_fonts(self.theme.fonts());
             ctx.set_visuals(visuals(&self.theme));
+            m.motion.set_drawing(self.theme.drawing);
             m.motion.set_policy(if self.theme.motion {
                 weaver_genui::motion::MotionPolicy::Full
             } else {
@@ -1214,7 +1440,35 @@ impl View {
             );
         }
         let animated = n.value("value").map(|v| (v.value, v.target));
-        let content = (alpha * n.content_opacity as f32).clamp(0.0, 1.0);
+        // Drawn on (see weaver_genui::draw): the card and content fade in
+        // behind an edge that sweeps across while a pen traces the card.
+        let phases = t.drawing.then(|| Phases::at(n.draw)).flatten();
+        let filled = phases.map_or(1.0, |p| p.fill as f32);
+        let card = t.card.filter(|_| on_card(t, node));
+        if let Some(card) = card {
+            let edge = t.card_border.map(|c| Stroke::new(1.0_f32, c));
+            paint_box(
+                painter,
+                t,
+                rect,
+                CARD_RADIUS,
+                card,
+                edge,
+                t.shadow,
+                alpha * filled,
+            );
+        }
+        let base = painter;
+        let painter = &match phases {
+            Some(p) => {
+                let edge = rect.min.x + (rect.width() + 2.0 * EDGE) * p.reveal as f32 - EDGE;
+                let mut shown = rect.expand(t.shadow + 4.0);
+                shown.max.x = shown.max.x.min(edge);
+                painter.with_clip_rect(shown.intersect(painter.clip_rect()))
+            }
+            None => painter.clone(),
+        };
+        let content = (alpha * filled * n.content_opacity as f32).clamp(0.0, 1.0);
         let swap = n.swap as f32;
         if swap < 1.0 {
             if let Some(prev) = prev {
@@ -1233,6 +1487,9 @@ impl View {
             hover,
             interactive.then_some(hits),
         );
+        if let (Some(p), true) = (phases, card.is_some()) {
+            trace(base, t, rect, p, alpha);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1300,7 +1557,10 @@ impl View {
                 }
                 Item::Svg(r, svg) => {
                     let r = maprect(*r);
-                    if let Some(tex) = self.raster.texture(painter.ctx(), svg, r.size(), &self.theme) {
+                    if let Some(tex) =
+                        self.raster
+                            .texture(painter.ctx(), svg, r.size(), &self.theme)
+                    {
                         painter.image(
                             tex,
                             r,
@@ -1331,11 +1591,18 @@ impl View {
                         match (mark, z) {
                             (Some(m), Zone::Rect(r)) => {
                                 let m = map(*m);
-                                painter.line_segment([Pos2::new(m.x, r.min.y), Pos2::new(m.x, r.max.y)], Stroke::new(1.0_f32, t.soft.gamma_multiply(0.5)));
+                                painter.line_segment(
+                                    [Pos2::new(m.x, r.min.y), Pos2::new(m.x, r.max.y)],
+                                    Stroke::new(1.0_f32, t.soft.gamma_multiply(0.5)),
+                                );
                                 painter.circle_filled(m, 4.0, t.accent);
                             }
                             (None, Zone::Rect(r)) => {
-                                painter.rect_stroke(r, 6.0 * t.radius, Stroke::new(1.5_f32, t.accent));
+                                painter.rect_stroke(
+                                    r,
+                                    6.0 * t.radius,
+                                    Stroke::new(1.5_f32, t.accent),
+                                );
                             }
                             _ => {}
                         }
@@ -1352,7 +1619,14 @@ impl View {
                     }
                     if *clickable {
                         if let Some(hits) = hits.as_deref_mut() {
-                            hits.push(Hit { rect: z.bounds(), id: n.id.clone(), act: "select", on: false, index: *index, zone: Some(z) });
+                            hits.push(Hit {
+                                rect: z.bounds(),
+                                id: n.id.clone(),
+                                act: "select",
+                                on: false,
+                                index: *index,
+                                zone: Some(z),
+                            });
                         }
                     }
                 }
@@ -1438,11 +1712,20 @@ impl View {
                         _ => (t.raised, t.line),
                     };
                     let fill = if hovered { brighten(fill, 1.15) } else { fill };
-                    painter.rect(
+                    let edge = if t.card.is_some() && *style != "danger" {
+                        fill
+                    } else {
+                        edge
+                    };
+                    paint_box(
+                        painter,
+                        t,
                         r,
-                        7.0 * t.radius,
-                        fill.gamma_multiply(alpha),
-                        Stroke::new(t.border, edge.gamma_multiply(alpha)),
+                        BUTTON_RADIUS,
+                        fill,
+                        Some(Stroke::new(t.border, edge)),
+                        t.shadow / 2.0,
+                        alpha,
                     );
                     painter.add(
                         TextShape::new(r.center() - g.size() / 2.0, g.clone(), t.text)
@@ -1460,6 +1743,131 @@ impl View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// How soft the reveal's edge is, px (the clip is hard; this is how far
+/// past the box the edge starts and ends).
+const EDGE: f32 = 24.0;
+
+/// A box in the theme's corner style on its hard shadow, `alpha` applied
+/// to everything. Pixel corners are cut by whole steps; round ones use the
+/// theme's radius scale.
+#[allow(clippy::too_many_arguments)]
+fn paint_box(
+    painter: &egui::Painter,
+    t: &Theme,
+    r: ERect,
+    radius: f32,
+    fill: Color32,
+    stroke: Option<Stroke>,
+    shadow: f32,
+    alpha: f32,
+) {
+    if alpha <= 0.002 {
+        return;
+    }
+    let shadow = shadow.round();
+    let fill = fill.gamma_multiply(alpha);
+    let stroke = stroke.map(|s| Stroke::new(s.width, s.color.gamma_multiply(alpha)));
+    match t.corners {
+        Corners::Round => {
+            let rounding = radius * t.radius;
+            if shadow > 0.0 {
+                painter.rect_filled(
+                    r.translate(EVec2::splat(shadow)),
+                    rounding,
+                    t.shadow_color.gamma_multiply(alpha),
+                );
+            }
+            painter.rect(r, rounding, fill, stroke.unwrap_or(Stroke::NONE));
+        }
+        Corners::Pixel(_) => {
+            let n = t
+                .corners
+                .step(radius as f64, r.width() as f64, r.height() as f64)
+                as f32;
+            // A stepped box is two overlapping rectangles.
+            let parts = |r: ERect| {
+                [
+                    ERect::from_min_max(
+                        Pos2::new(r.min.x + n, r.min.y),
+                        Pos2::new(r.max.x - n, r.max.y),
+                    ),
+                    ERect::from_min_max(
+                        Pos2::new(r.min.x, r.min.y + n),
+                        Pos2::new(r.max.x, r.max.y - n),
+                    ),
+                ]
+            };
+            if shadow > 0.0 {
+                for part in parts(r.translate(EVec2::splat(shadow))) {
+                    painter.rect_filled(part, 0.0, t.shadow_color.gamma_multiply(alpha));
+                }
+            }
+            for part in parts(r) {
+                painter.rect_filled(part, 0.0, fill);
+            }
+            if let Some(stroke) = stroke.filter(|s| s.width > 0.0 && s.color != fill) {
+                let points = outline_points(t, r, radius);
+                painter.add(egui::Shape::closed_line(points, stroke));
+            }
+        }
+    }
+}
+
+/// The outline of `r` as the drawing pen walks it.
+fn outline_points(t: &Theme, r: ERect, radius: f32) -> Vec<Pos2> {
+    let radius = match t.corners {
+        Corners::Round => radius * t.radius,
+        Corners::Pixel(_) => radius,
+    };
+    draw::outline(
+        r.min.x as f64,
+        r.min.y as f64,
+        r.width() as f64,
+        r.height() as f64,
+        radius as f64,
+        t.corners,
+    )
+    .into_iter()
+    .map(|(x, y)| Pos2::new(x as f32, y as f32))
+    .collect()
+}
+
+/// The pen tracing a card: a soft glow under a fine line, and a bright
+/// point at its tip.
+fn trace(painter: &egui::Painter, t: &Theme, r: ERect, p: Phases, alpha: f32) {
+    let ink = (p.ink as f32 * alpha).clamp(0.0, 1.0);
+    if ink <= 0.002 || p.trace <= 0.0 {
+        return;
+    }
+    let points: Vec<(f64, f64)> = outline_points(t, r, CARD_RADIUS)
+        .into_iter()
+        .map(|q| (q.x as f64, q.y as f64))
+        .collect();
+    let along = draw::perimeter(&points) * p.trace;
+    let line: Vec<Pos2> = draw::traced(&points, along)
+        .into_iter()
+        .map(|(x, y)| Pos2::new(x as f32, y as f32))
+        .collect();
+    let width = match t.corners {
+        Corners::Round => 1.5,
+        Corners::Pixel(px) => (px / 2.0) as f32,
+    };
+    for (w, a) in [(width + 6.0, 0.12), (width + 3.0, 0.25), (width, 1.0)] {
+        painter.add(egui::Shape::line(
+            line.clone(),
+            Stroke::new(w, t.accent.gamma_multiply(a * ink)),
+        ));
+    }
+    if p.trace < 1.0 {
+        if let Some(&tip) = line.last() {
+            for (radius, a) in [(12.0, 0.08), (7.0, 0.18), (4.0, 0.45)] {
+                painter.circle_filled(tip, radius, t.accent.gamma_multiply(a * ink));
+            }
+            painter.circle_filled(tip, 2.0, Color32::WHITE.gamma_multiply(ink));
         }
     }
 }

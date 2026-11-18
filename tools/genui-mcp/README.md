@@ -14,28 +14,49 @@ per line, see `src/bin/weaver-genui-view.rs`) and outlive the MCP session, so
 any agent can list and reattach to them. Documents are validated before a
 window opens; errors come back to the agent as tool errors.
 
-## Build and register
+<p align="center"><img src="assets/agent-window.gif" width="420" alt="An agent window drawing itself card by card, then updating as the agent works"></p>
+
+## Install
+
+From the repository root, on Debian/Ubuntu/Mint, Fedora, Arch, openSUSE or
+NixOS:
 
 ```sh
-cargo build --release --offline
+./install.sh            # libraries, Rust, fonts, build, register with agents, skill
+./install.sh --help     # options: --style, --no-deps, --no-fonts, --no-agents, --uninstall
+```
+
+It installs into `~/.local/share/weaver-genui/` and registers
+`~/.local/share/weaver-genui/mcp.sh` with Claude Code, Codex, opencode and
+Antigravity (whichever you have). By hand:
+
+```sh
+cargo build --release
 claude mcp add -s user weaver-genui -- "$PWD/mcp.sh"
 ```
 
-`mcp.sh` puts Wayland, xkbcommon and GL from the Nix store on
-`LD_LIBRARY_PATH` (NixOS) and starts the server.
+`mcp.sh` recovers the desktop session's variables, puts Wayland, xkbcommon
+and GL from the Nix store on `LD_LIBRARY_PATH` (NixOS) and starts the server.
 
-## Theme
+## Style
 
-Windows follow the system theme and restyle live when it changes:
+Windows restyle live when their theme changes. First match wins:
 
 1. `WEAVER_GENUI_THEME=/path/theme.json`: flat role colours (`bg`, `surface`,
    `raised`, `line`, `text`, `text-soft`, `accent`, `on-accent`, `ok`,
    `working`, `attention`, `fault`), `radius-scale`, `border`, `font`,
    `heading-font`, `mono-font`, `motion`.
-2. Noctalia (`~/.config/noctalia/config.toml`): the active palette, shell
-   font, `corner_radius_scale`, panel border width, `[shell.animation]
-   enabled`, and the desktop widgets' font for headings.
-3. A neutral dark fallback.
+2. The style, from `WEAVER_GENUI_STYLE` or `~/.config/weaver-genui/style`:
+   - `pixel` (default): weaver-genui's own look, as in its README. Glowgrid
+     colours, cards with stepped corners and hard shadows, Pixelify Sans,
+     Silkscreen, VT323 and IBM Plex Sans, and each card drawn by a pen as it
+     appears (`weaver_genui::draw`, timed by `TileMotion`).
+   - `rune`: a preview of [Rune](https://github.com/anomalyco/rune)'s look:
+     its dark tokens, blue accent, rounded cards with a hairline edge, Inter.
+   - `system`: your desktop. Noctalia (`~/.config/noctalia/config.toml`): the
+     active palette, shell font, `corner_radius_scale`, panel border width,
+     `[shell.animation] enabled`, and the desktop widgets' font for headings;
+     else a neutral dark theme.
 
 ## Demo and skill
 

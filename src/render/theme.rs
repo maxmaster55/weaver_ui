@@ -10,6 +10,8 @@
 //! (they are all on Google Fonts). Without them the renderer falls back to
 //! the usual sans-serif and monospace fonts.
 
+pub use crate::draw::Corners;
+
 /// Colours, typefaces and shapes of the built-in renderer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
@@ -49,22 +51,16 @@ pub struct Theme {
     pub shadow: f64,
     /// The hard shadow's colour.
     pub shadow_color: String,
+    /// A hairline around cards, if any.
+    pub card_border: Option<String>,
+    /// Small labels (card labels, table headers) in capitals.
+    pub label_caps: bool,
     /// Font family for running text.
     pub font: String,
     /// Typefaces for titles, labels, numbers and code.
     pub faces: Faces,
     /// Chart colours.
     pub chart: weaver_charts::Theme,
-}
-
-/// How a theme draws corners.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Corners {
-    /// Smooth rounded corners.
-    Round,
-    /// Square corners cut by one step, like pixel art scaled up. The value
-    /// is the size of one art pixel; steps are one or two of them.
-    Pixel(f64),
 }
 
 /// The typefaces a theme uses for each role besides running text.
@@ -163,6 +159,8 @@ impl Theme {
             corners: Corners::Pixel(4.0),
             shadow: 8.0,
             shadow_color: "#000000".into(),
+            card_border: None,
+            label_caps: true,
             font: "IBM Plex Sans, DejaVu Sans, Helvetica, Arial, sans-serif".into(),
             faces: Faces {
                 display: Face::new(pixel("Pixelify Sans")).weight(700),
@@ -212,6 +210,8 @@ impl Theme {
             corners: Corners::Round,
             shadow: 0.0,
             shadow_color: "#000000".into(),
+            card_border: None,
+            label_caps: true,
             font: SANS.into(),
             faces: Faces::all(SANS),
             chart: weaver_charts::Theme {
@@ -244,13 +244,74 @@ impl Theme {
         }
     }
 
-    /// A theme by name: `"pixel"`, `"dark"` or `"light"`.
+    /// A preview of the look of [Rune](https://github.com/anomalyco/rune)
+    /// (anomalyco), a native GPU UI framework: its dark token colours
+    /// (converted from OKLCH), blue accent, 12 px rounded cards with a
+    /// hairline edge and no shadow, and Inter throughout.
+    pub fn rune() -> Self {
+        let inter = "Inter, IBM Plex Sans, DejaVu Sans, Helvetica, Arial, sans-serif";
+        let accent = "#4392f7";
+        Theme {
+            background: "#121314".into(),
+            surface: "#1c1d20".into(),
+            surface_alt: "#2f3033".into(),
+            text: "#eff0f2".into(),
+            heading: "#eff0f2".into(),
+            muted: "#a2a5aa".into(),
+            accent: accent.into(),
+            on_accent: "#ffffff".into(),
+            good: "#3aba6a".into(),
+            warn: "#f48d2f".into(),
+            bad: "#f75d59".into(),
+            code_background: "#121314".into(),
+            code_text: "#eff0f2".into(),
+            radius: 12.0,
+            corners: Corners::Round,
+            shadow: 0.0,
+            shadow_color: "#000000".into(),
+            card_border: Some("#2a2b2e".into()),
+            label_caps: false,
+            font: inter.into(),
+            faces: Faces {
+                display: Face::new(inter).weight(600),
+                label: Face::new(inter).weight(600),
+                number: Face::new(inter).weight(600),
+                code: Face::new("Geist Mono, DejaVu Sans Mono, monospace").width(0.6),
+            },
+            chart: weaver_charts::Theme {
+                background: None,
+                grid: "#27282b".into(),
+                axis: "#2f3033".into(),
+                label: "#a2a5aa".into(),
+                track: "#2f3033".into(),
+                value: "#eff0f2".into(),
+                series: [accent, "#a473ee", "#ee5b9a", "#f48d2f", "#3aba6a"]
+                    .map(String::from)
+                    .to_vec(),
+                font: inter.into(),
+            },
+        }
+    }
+
+    /// A theme by name: `"pixel"`, `"rune"`, `"dark"` or `"light"`.
     pub fn named(name: &str) -> Option<Self> {
         match name {
             "pixel" => Some(Theme::pixel()),
+            "rune" => Some(Theme::rune()),
             "dark" => Some(Theme::dark()),
             "light" => Some(Theme::light()),
             _ => None,
+        }
+    }
+}
+
+impl Theme {
+    /// `label` as this theme sets small labels.
+    pub fn caps(&self, label: &str) -> String {
+        if self.label_caps {
+            label.to_uppercase()
+        } else {
+            label.to_owned()
         }
     }
 }

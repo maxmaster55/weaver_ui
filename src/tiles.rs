@@ -908,9 +908,21 @@ impl Document {
                 let Some(action) = action_for(&node, "select") else {
                     return Ok(Activation::None);
                 };
-                let names = node.props.get(if kind == Kind::Diagram { "nodes" } else { "labels" });
-                let label = names.and_then(Json::as_arr).and_then(|a| a.get(index)).cloned();
-                let value = node.props.get("series").and_then(Json::as_arr).and_then(|a| a.get(index)).cloned();
+                let names = node.props.get(if kind == Kind::Diagram {
+                    "nodes"
+                } else {
+                    "labels"
+                });
+                let label = names
+                    .and_then(Json::as_arr)
+                    .and_then(|a| a.get(index))
+                    .cloned();
+                let value = node
+                    .props
+                    .get("series")
+                    .and_then(Json::as_arr)
+                    .and_then(|a| a.get(index))
+                    .cloned();
                 let mut v = vec![("index".to_string(), Json::Num(index as f64))];
                 v.push(("label".to_string(), label.unwrap_or(Json::Null)));
                 if let Some(value) = value {
@@ -1102,9 +1114,14 @@ mod tests {
             {"id":"g","type":"gauge","props":{"label":"cpu","value":40,"unit":"%"}},
             {"id":"f","type":"diagram","props":{"nodes":["a","b","c"],"direction":"down"}}]}"#)
         .unwrap();
-        assert!(err(r#"{"id":"c","type":"chart","props":{"kind":"pie","series":[1]}}"#).contains("kind"));
-        let mut d = doc(r#"{"id":"b","type":"chart","props":{"kind":"bar","series":[5,7],"labels":["a","b"]},
-            "actions":[{"on":"select","action":{"kind":"emit","event":"pick"}}]}"#)
+        assert!(
+            err(r#"{"id":"c","type":"chart","props":{"kind":"pie","series":[1]}}"#)
+                .contains("kind")
+        );
+        let mut d = doc(
+            r#"{"id":"b","type":"chart","props":{"kind":"bar","series":[5,7],"labels":["a","b"]},
+            "actions":[{"on":"select","action":{"kind":"emit","event":"pick"}}]}"#,
+        )
         .unwrap();
         match d.interact("b", Interaction::Select(1)).unwrap() {
             Activation::Emit { event, value, .. } => {
@@ -1115,8 +1132,14 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert!(err(r#"{"id":"g","type":"gauge","props":{"label":"x","value":1,"min":5,"max":5}}"#).contains("below max"));
-        assert!(err(r#"{"id":"f","type":"diagram","props":{"nodes":["a"],"direction":"up"}}"#).contains("direction"));
+        assert!(err(
+            r#"{"id":"g","type":"gauge","props":{"label":"x","value":1,"min":5,"max":5}}"#
+        )
+        .contains("below max"));
+        assert!(
+            err(r#"{"id":"f","type":"diagram","props":{"nodes":["a"],"direction":"up"}}"#)
+                .contains("direction")
+        );
     }
 
     #[test]

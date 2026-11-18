@@ -145,7 +145,9 @@ use std::f64::consts::TAU;
 
 use crate::{Document, Json, Node};
 use weave_scene::Flip;
-use weaver_motion::{Animatable, Animated, SpringConfig};
+use weaver_motion::{Animatable, Animated, SpringConfig, Tween};
+
+use crate::draw::{draw_config, DRAW_STAGGER};
 
 pub use weave_geometry::{Radii, Rect};
 pub use weave_scene::Transform;
@@ -471,6 +473,11 @@ pub struct NodeFrame {
     pub selected_color: f64,
     /// Entrance progress (spatial).
     pub entrance: f64,
+    /// How far the node has been drawn, 0..1 (see [`crate::draw`]): renderers
+    /// that draw boxes trace the outline, then reveal the content. 1 under
+    /// reduced or off motion, for the root, and with
+    /// [`TileMotion::set_drawing`] off.
+    pub draw: f64,
     /// Waiting for its stagger slot; invisible.
     pub waiting: bool,
     /// Entering: waiting, still moving in, or its content still fading in.
@@ -533,6 +540,8 @@ struct Mix {
     scheme: MotionScheme,
     policy: MotionPolicy,
     paused: bool,
+    /// New nodes are drawn on ([`TileMotion::set_drawing`]).
+    drawing: bool,
 }
 
 impl Mix {
@@ -731,6 +740,8 @@ struct NodeState {
     rise: f64,
     emphasis: Emphasis,
     enter: Scalar,
+    /// The draw-on progress; starts with the entrance.
+    draw: Tween<f64>,
     fade: Scalar,
     content: Scalar,
     leave: Scalar,
@@ -778,6 +789,7 @@ impl NodeState {
             rise: ENTRANCE_RISE,
             emphasis: Emphasis::Normal,
             enter: scale_track(MotionRole::SpatialDefault),
+            draw: Tween::resting(0.0, draw_config()),
             fade: unit(0.0, MotionRole::EffectsDefault, mix),
             content: unit(0.0, MotionRole::EffectsDefault, mix),
             leave: scale_track(MotionRole::SpatialDefault),
@@ -842,6 +854,7 @@ impl NodeState {
 
     fn moving(&self) -> bool {
         self.scalars().any(Track::active)
+            || self.draw.is_active()
             || self.values.values().any(|v| v.track.active())
             || self.bounds.as_ref().is_some_and(Track::active)
     }
@@ -860,13 +873,24 @@ impl NodeState {
         self.started = true;
         self.content_started = true;
         self.enter.snap(1.0);
+        self.draw = Tween::resting(1.0, draw_config());
         self.fade.snap(1.0);
         self.content.snap(1.0);
         self.leave.snap(0.0);
     }
 
+    /// Finish drawing at once.
+    fn finish_drawing(&mut self) {
+        self.draw = Tween::resting(1.0, self.draw.config());
+    }
+
     fn begin_entrance(&mut self, mix: &Mix) {
         self.started = true;
+        if mix.full() && mix.drawing {
+            self.draw.set_target(1.0);
+        } else {
+            self.finish_drawing();
+        }
         if mix.full() {
             self.enter.to(1.0, mix);
         } else {
@@ -1101,6 +1125,7 @@ impl TileMotion {
                 scheme,
                 policy: MotionPolicy::Full,
                 paused: false,
+                drawing: true,
             },
             corners: CornerRadii::default(),
             time: None,
@@ -1129,6 +1154,18 @@ impl TileMotion {
         self.mix.policy
     }
 
+    /// Whether new nodes are drawn on (a pen traces each box, then its
+    /// content is revealed; see [`crate::draw`]). On by default; off, or
+    /// under reduced or off motion, [`NodeFrame::draw`] is always 1.
+    pub fn set_drawing(&mut self, on: bool) {
+        self.mix.drawing = on;
+        if !on {
+            for state in self.nodes.values_mut() {
+                state.finish_drawing();
+            }
+        }
+    }
+
     /// Changes the policy. Under [`MotionPolicy::Off`] everything jumps to
     /// its destination now. Under [`MotionPolicy::Reduced`] pending
     /// entrances start now as one group fade, entrance and exit scale and
@@ -1145,6 +1182,7 @@ impl TileMotion {
                 if state.started {
                     state.enter.snap(1.0);
                 }
+                state.finish_drawing();
                 state.leave.snap(0.0);
                 state.pop.snap(0.0);
                 for value in state.values.values_mut() {
@@ -1304,6 +1342,7 @@ impl TileMotion {
         };
 
         let old_root = self.root.replace(doc.root.id.clone());
+        let mut new_draws = 0usize;
         let mut seen = BTreeSet::new();
         let mut order = Vec::new();
         for visit in visits {
@@ -1363,6 +1402,12 @@ impl TileMotion {
                         _ => now,
                     };
                     let mut state = NodeState::new(visit.node, visit.parent, start_at, &mix);
+                    // New nodes draw one after another, in document order.
+                    if visit.depth > 0 && mix.full() {
+                        let delay = new_draws as f64 * DRAW_STAGGER;
+                        state.draw = Tween::resting(0.0, draw_config().with_delay(delay));
+                        new_draws += 1;
+                    }
                     if emphasis != Emphasis::Normal {
                         apply_emphasis(&mut state, emphasis);
                     }
@@ -1604,6 +1649,7 @@ impl TileMotion {
             for track in state.scalars_mut() {
                 track.advance(dt, &mix);
             }
+            state.draw.advance(dt);
             for value in state.values.values_mut() {
                 value.advance(dt, &mix);
             }
@@ -1684,6 +1730,11 @@ impl TileMotion {
             selected: shape,
             selected_color: state.select_color.value().clamp(0.0, 1.0),
             entrance: enter,
+            draw: if state.started {
+                state.draw.value().clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
             waiting: state.waiting(),
             entering: !state.exiting
                 && (!state.started
@@ -1870,6 +1921,65 @@ mod tests {
 
     fn start_at(motion: &TileMotion, id: &str) -> f64 {
         motion.nodes[id].start_at
+    }
+
+    #[test]
+    fn new_tiles_are_drawn_one_after_another_and_settle_exactly() {
+        let mut motion = TileMotion::default();
+        motion.update(&doc(&tiles(3).join(",")), 0.0);
+        let early = motion.tick(0.5);
+        assert_eq!(
+            early.get("page").unwrap().draw,
+            1.0,
+            "the root is not drawn"
+        );
+        let (a, b, c) = (
+            early.get("t0").unwrap().draw,
+            early.get("t1").unwrap().draw,
+            early.get("t2").unwrap().draw,
+        );
+        assert!(a > b && b > c && c > 0.0, "{a} {b} {c}");
+        assert!(a < 1.0);
+        let t = settle(&mut motion, 0.5, 10.0);
+        assert!(t >= crate::draw::DRAW_SECONDS);
+        let done = motion.tick(t);
+        assert!(done.nodes.iter().all(|n| n.draw == 1.0));
+        assert!(!done.needs_frame);
+    }
+
+    #[test]
+    fn reduced_motion_and_drawing_off_skip_the_drawing() {
+        let mut reduced = TileMotion::default();
+        reduced.set_policy(MotionPolicy::Reduced);
+        reduced.update(&doc(&tiles(2).join(",")), 0.0);
+        assert!(reduced
+            .tick(0.01)
+            .nodes
+            .iter()
+            .all(|n| n.waiting || n.draw == 1.0));
+
+        let mut off = TileMotion::default();
+        off.update(&doc(&tiles(2).join(",")), 0.0);
+        assert!(off.tick(0.3).get("t0").unwrap().draw < 1.0);
+        off.set_drawing(false);
+        assert!(off.tick(0.31).nodes.iter().all(|n| n.draw == 1.0));
+        off.update(
+            &doc(&[tiles(2), vec![text("late")]].concat().join(",")),
+            0.4,
+        );
+        let t = settle(&mut off, 0.4, 10.0);
+        assert!(
+            t < 0.4 + crate::draw::DRAW_SECONDS,
+            "nothing waits on a drawing"
+        );
+        assert_eq!(off.tick(t).get("late").unwrap().draw, 1.0);
+
+        // Turning motion down mid-drawing finishes it at once.
+        let mut mid = TileMotion::default();
+        mid.update(&doc(&tiles(2).join(",")), 0.0);
+        assert!(mid.tick(0.3).get("t0").unwrap().draw < 1.0);
+        mid.set_policy(MotionPolicy::Off);
+        assert!(mid.tick(0.31).nodes.iter().all(|n| n.draw == 1.0));
     }
 
     #[test]
@@ -2392,7 +2502,8 @@ mod tests {
         assert!(motion.needs_frame());
         motion.set_paused(false);
         // The next change is a full roll after the last one: it rolls.
-        let t = settle(&mut motion, t + 2.0, 10.0).max(t + 2.0 + motion.roll_duration());
+        // (A hair past the roll, so rounding never makes it look early.)
+        let t = settle(&mut motion, t + 2.0, 10.0).max(t + 2.0 + motion.roll_duration() + 1e-6);
         assert!(!motion.tick(t).paused);
         motion.update(&doc(&bar("v", r#""value":30"#)), t);
         let v = motion

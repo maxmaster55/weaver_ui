@@ -290,7 +290,9 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
         Kind::Markdown | Kind::Diff | Kind::Log | Kind::Approval => {
             Style::new().content(240.0, 120.0)
         }
-        Kind::KeyValue | Kind::Checklist | Kind::Steps | Kind::Diagram => Style::new().content(200.0, 96.0),
+        Kind::KeyValue | Kind::Checklist | Kind::Steps | Kind::Diagram => {
+            Style::new().content(200.0, 96.0)
+        }
         Kind::PinControl | Kind::Unknown => Style::new().content(0.0, 24.0),
     }
 }

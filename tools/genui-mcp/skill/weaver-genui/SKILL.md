@@ -8,8 +8,10 @@ description: Show the user what you are doing in native desktop windows through 
 The `weaver-genui` MCP server opens native windows on the user's desktop. Each
 window shows one declarative UI document; you change it with patches, and the
 user answers through buttons and approvals that you read back as events.
-Windows follow the system theme (Noctalia palette, fonts, corners) and animate
-on their own: never try to animate by sending many small patches.
+Windows use weaver-genui's pixel look by default (cards, hard shadows, pixel
+fonts, each card drawn by a pen as it appears), or the desktop theme when the
+user chose `system`, and animate on their own: never try to animate by
+sending many small patches.
 
 ## Rule: as simple as possible, straight to the point
 
@@ -209,18 +211,22 @@ once read.
 
 ## Setup (if the tools are missing)
 
-The server is `/mnt/data/proj/weaver/weaver-genui/tools/genui-mcp/mcp.sh`
-(stdio). Build it, then register it with your agent:
+Ask the user to run the installer from a clone of the weaver_ui repository:
 
 ```sh
-cd /mnt/data/proj/weaver/weaver-genui/tools/genui-mcp && cargo build --release
-claude mcp add -s user weaver-genui -- "$PWD/mcp.sh"   # Claude Code, then /mcp
-agy mcp add weaver-genui "$PWD/mcp.sh"                  # Antigravity CLI
-opencode: "mcp": {"weaver-genui": {"type": "local", "command": ["<path>/mcp.sh"]}}
-codex: [mcp_servers.weaver-genui] command = "<path>/mcp.sh"
+git clone https://github.com/maxmaster55/weaver_ui && cd weaver_ui && ./install.sh
 ```
+
+It installs the libraries, Rust, the pixel fonts, builds the server into
+`~/.local/share/weaver-genui/`, registers `~/.local/share/weaver-genui/mcp.sh`
+(stdio) with Claude Code, Codex, opencode and Antigravity, and installs this
+skill. By hand: `claude mcp add -s user weaver-genui -- ~/.local/share/weaver-genui/mcp.sh`
+(Claude Code), `agy mcp add weaver-genui <path>/mcp.sh` (Antigravity),
+opencode `"mcp": {"weaver-genui": {"type": "local", "command": ["<path>/mcp.sh"]}}`,
+codex `[mcp_servers.weaver-genui] command = "<path>/mcp.sh"`.
 
 Some agents prefix tool names with the server name (for example
 `weaver-genui_genui_open_window`); the tools are the same. `python3 examples/demo.py` plays a scripted demo
-with four windows. Windows live in `$XDG_RUNTIME_DIR/weaver-genui/`; each has
+with four windows (`~/.local/share/weaver-genui/examples/demo.py` once
+installed). Windows live in `$XDG_RUNTIME_DIR/weaver-genui/`; each has
 a `.log` file for errors.

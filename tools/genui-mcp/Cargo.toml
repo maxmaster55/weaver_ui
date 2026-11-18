@@ -18,7 +18,7 @@ name = "weaver-genui-view"
 path = "src/bin/weaver-genui-view.rs"
 
 [dependencies]
-weaver-genui = { path = "../..", features = ["motion"] }
+weaver-genui = { path = "../..", features = ["motion", "svg"] }
 eframe = { version = "=0.28.1", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
 serde_json = "1"
 # Charts and gauges: weaver-charts draws them as SVG, resvg rasterises them.

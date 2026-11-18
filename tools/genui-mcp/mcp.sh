@@ -31,4 +31,7 @@ if command -v nix >/dev/null; then
 fi
 [ -d /run/opengl-driver/lib ] && libs="$libs:/run/opengl-driver/lib"
 export LD_LIBRARY_PATH="${libs#:}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$here/target/release/weaver-genui-mcp" "$@"
+# Installed (install.sh puts the binaries next to this script) or built here.
+bin="$here/weaver-genui-mcp"
+[ -x "$bin" ] || bin="$here/target/release/weaver-genui-mcp"
+exec "$bin" "$@"

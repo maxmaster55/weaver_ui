@@ -9,8 +9,8 @@
 pub mod model;
 pub mod render;
 pub mod svg;
-pub mod watch;
 pub mod theme;
+pub mod watch;
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};

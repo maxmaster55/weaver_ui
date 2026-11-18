@@ -498,7 +498,7 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
         .unwrap_or(false);
     // Header.
     for (c, name) in columns.iter().enumerate() {
-        let mut label = name.to_uppercase();
+        let mut label = t.caps(name);
         let color = if sorted == Some(c) {
             label.push_str(if desc { " ↓" } else { " ↑" });
             &t.accent
@@ -571,52 +571,26 @@ fn paint_table(svg: &mut String, node: &Node, view: &View, r: Rect, t: &Theme) {
     }
 }
 
-/// One frame of a node being drawn: a pen with a soft glow traces its
-/// outline, then its fill and content are revealed left to right behind a
-/// feathered edge while a faint sheen sweeps across and the line fades.
-/// `progress` comes from the Scene's draw-on tween; a finished node is
-/// painted plainly.
+/// One frame of a node being drawn (see [`crate::draw`]): a pen with a soft
+/// glow traces its outline, then its fill and content are revealed left to
+/// right behind a feathered edge while a faint sheen sweeps across and the
+/// line fades. A finished node is painted plainly.
 #[derive(Clone, Copy)]
-struct Drawing {
-    /// How much of the outline is traced (0..1).
-    trace: f64,
-    /// How far across the content is revealed (0..1).
-    reveal: f64,
-    /// The content's opacity (0..1).
-    fill: f64,
-    /// The outline's opacity (0..1): it fades once the fill is in.
-    ink: f64,
-    /// Where the sheen is across the box (0..1), while it shows.
-    shine: Option<f64>,
-}
+struct Drawing(crate::draw::Phases);
 
 /// How soft the edge of the reveal is, in pixels.
 const FEATHER: f64 = 56.0;
 
 impl Drawing {
     fn at(progress: f64) -> Option<Drawing> {
-        let p = progress.clamp(0.0, 1.0);
-        if p >= 0.999 {
-            return None;
-        }
-        let phase = |from: f64, to: f64| ((p - from) / (to - from)).clamp(0.0, 1.0);
-        // Smoothstep inside each phase so nothing starts or stops abruptly.
-        let smooth = |x: f64| x * x * (3.0 - 2.0 * x);
-        let shine = phase(0.4, 1.0);
-        Some(Drawing {
-            trace: smooth(phase(0.0, 0.6)),
-            reveal: smooth(phase(0.22, 0.92)),
-            fill: smooth(phase(0.18, 0.7)),
-            ink: 1.0 - smooth(phase(0.68, 1.0)),
-            shine: (shine > 0.0 && shine < 1.0).then_some(smooth(shine)),
-        })
+        crate::draw::Phases::at(progress).map(Drawing)
     }
 
     /// Start the node's content: masked to the revealed part with a soft
     /// edge, faded in.
     fn open(self, svg: &mut String, id: &str, r: Rect) {
         // The edge moves from just left of the box to just past its right.
-        let edge = r.x - FEATHER + (r.width + 2.0 * FEATHER) * self.reveal;
+        let edge = r.x - FEATHER + (r.width + 2.0 * FEATHER) * self.0.reveal;
         let _ = write!(
             svg,
             r#"<mask id="{id}" maskUnits="userSpaceOnUse" x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}"><linearGradient id="{id}-g" gradientUnits="userSpaceOnUse" x1="{a:.1}" y1="0" x2="{edge:.1}" y2="0"><stop offset="0" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" fill="url(#{id}-g)"/></mask><g mask="url(#{id})" opacity="{o:.3}">"#,
@@ -625,7 +599,7 @@ impl Drawing {
             w = (r.width + 16.0).max(0.0),
             h = (r.height + 16.0).max(0.0),
             a = edge - FEATHER,
-            o = self.fill
+            o = self.0.fill
         );
     }
 
@@ -648,7 +622,7 @@ impl Drawing {
             return;
         }
         let outline = Outline::of(t, r, radius);
-        if let Some(shine) = self.shine {
+        if let Some(shine) = self.0.shine {
             // A soft diagonal band of light crossing the box once.
             let band = (r.width * 0.45).clamp(60.0, 220.0);
             let x = r.x - band + (r.width + band) * shine;
@@ -661,11 +635,11 @@ impl Drawing {
                 1.0 - shine * shine,
             );
         }
-        if self.ink <= 0.001 {
+        if self.0.ink <= 0.001 {
             return;
         }
         let length = outline.length;
-        let offset = length * (1.0 - self.trace);
+        let offset = length * (1.0 - self.0.trace);
         let cap = match t.corners {
             Corners::Round => "round",
             Corners::Pixel(_) => "square",
@@ -678,16 +652,16 @@ impl Drawing {
         let _ = write!(
             svg,
             r#"<{shape} stroke-width="5" filter="url(#{prefix}-blur)" opacity="{:.3}"/><{shape} class="draw-ink" stroke-width="{:.1}" opacity="{:.3}"/>"#,
-            0.55 * self.ink,
+            0.55 * self.0.ink,
             match t.corners {
                 Corners::Round => 1.5,
                 Corners::Pixel(p) => p / 2.0,
             },
-            self.ink
+            self.0.ink
         );
         // The pen: a soft halo with a bright point at the tip of the line.
-        if self.trace > 0.0 && self.trace < 1.0 {
-            let (x, y) = outline.point_at(length * self.trace);
+        if self.0.trace > 0.0 && self.0.trace < 1.0 {
+            let (x, y) = outline.point_at(length * self.0.trace);
             let _ = write!(
                 svg,
                 r#"<circle class="draw-pen" cx="{x:.1}" cy="{y:.1}" r="14" fill="url(#{prefix}-pen)"/>"#
@@ -878,7 +852,7 @@ fn paint_node(
                     12.0,
                     700,
                     &t.muted,
-                    &s("title").to_uppercase(),
+                    &t.caps(s("title")),
                 );
             }
         }
@@ -974,7 +948,7 @@ fn paint_node(
                 11.0,
                 700,
                 &t.muted,
-                &s("label").to_uppercase(),
+                &t.caps(s("label")),
             );
             let shown = shown_number(node, view);
             let number = &t.faces.number;
