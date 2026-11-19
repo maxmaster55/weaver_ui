@@ -101,9 +101,16 @@ impl Document {
     /// Interactive nodes in the order Tab visits them: tree order, keeping
     /// every control and every node with a press action.
     pub fn focus_order(&self) -> Vec<&str> {
+        // Nodes hidden by a `visible` formula take no focus.
+        let shown = self.has_formulas().then(|| self.resolved().into_owned());
         self.nodes()
             .filter(|node| self.kind_of(node).is_interactive() || node.actions.is_some())
             .filter(|node| self.is_reachable(&node.id))
+            .filter(|node| {
+                shown
+                    .as_ref()
+                    .is_none_or(|doc| doc.node(&node.id).is_some())
+            })
             .map(|node| node.id.as_str())
             .collect()
     }
@@ -190,7 +197,7 @@ impl Focus {
 
 /// Apply `key` to the focused node `id`.
 fn act(doc: &mut Document, id: &str, key: Key) -> Result<Activation> {
-    let Some(node) = doc.node(id).cloned() else {
+    let Some(node) = doc.resolved_node(id) else {
         return Ok(Activation::None);
     };
     let kind = doc.kind_of(&node);

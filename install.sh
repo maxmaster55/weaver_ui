@@ -119,6 +119,7 @@ fi
 mkdir -p "$prefix"
 install -m 755 target/release/weaver-genui-mcp target/release/weaver-genui-view mcp.sh "$prefix/"
 cp -r examples "$prefix/"
+cp -r "$repo/examples/lessons" "$prefix/examples/"
 
 # 4. Fonts (all OFL): Inter and Geist Mono for the Rune look, from the Rune
 #    repo; the pixel faces from Google Fonts via the Glowgrid repo.

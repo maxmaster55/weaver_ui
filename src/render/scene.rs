@@ -5,9 +5,10 @@ use std::collections::{BTreeMap, HashMap};
 use weaver_layout::AnimatedLayout;
 use weaver_motion::{Animated, MotionToken, SpringConfig, Tween};
 
-use super::{static_views, FocusRing, SvgRenderer, View};
+use super::{emphasis_level, static_views, FocusRing, SvgRenderer, View};
 use crate::layout::Rect;
-use crate::{Document, Signals};
+use crate::motion::scheme_of;
+use crate::{Document, Motion, Node, Signals};
 
 /// The keyboard focus ring: it springs to the focused node and fades in
 /// and out without overshoot.
@@ -88,6 +89,15 @@ impl Ring {
     }
 }
 
+/// Seconds a node must have been unchanged for its next change to pulse.
+const POP_QUIET: f64 = 0.4;
+
+struct Ghost {
+    node: Node,
+    view: View,
+    fade: Animated<f64>,
+}
+
 struct Appear {
     spring: Animated<f64>,
     /// The draw-on progress: outline traced, then content revealed.
@@ -135,6 +145,21 @@ pub struct Scene {
     armed: HashMap<String, Animated<f64>>,
     /// Dialogs: how open (a fade, no overshoot) and their scale (a spring).
     dialogs: HashMap<String, (Animated<f64>, Animated<f64>)>,
+    /// Content pulses: 1 just after a node's content changed, ringing to 0.
+    pops: HashMap<String, Animated<f64>>,
+    /// Emphasis, -1 (low) to 1 (high), so a node lights up or recedes smoothly.
+    emphasis: HashMap<String, Animated<f64>>,
+    /// Nodes that left the document, fading out where they were.
+    ghosts: Vec<Ghost>,
+    /// When each node's content last changed (scene clock), so a node fed
+    /// a steady stream of changes doesn't flash on every one.
+    changed_at: HashMap<String, f64>,
+    /// The motion character in use; the document's `motion` picks it.
+    motion: Option<Motion>,
+    /// Whether the motion character was fixed with [`Scene::motion`].
+    motion_fixed: bool,
+    /// The spring of content pulses (the scheme's fast spatial spring).
+    pop: SpringConfig,
     ring: Ring,
     spring: SpringConfig,
     /// Critically damped, for colour and opacity, which must not overshoot.
@@ -158,6 +183,13 @@ impl Scene {
             rows: HashMap::new(),
             armed: HashMap::new(),
             dialogs: HashMap::new(),
+            pops: HashMap::new(),
+            emphasis: HashMap::new(),
+            ghosts: Vec::new(),
+            changed_at: HashMap::new(),
+            motion: None,
+            motion_fixed: false,
+            pop: scheme_of(Motion::Standard).spatial_fast,
             ring: Ring::new(
                 MotionToken::DefaultSpatial
                     .spring_config()
@@ -176,6 +208,36 @@ impl Scene {
             clock: 0.0,
             stagger: crate::draw::DRAW_STAGGER,
             reduced_motion: false,
+        }
+    }
+
+    /// Use this motion character whatever the documents ask for. By
+    /// default a scene follows each document's `motion`: `expressive`
+    /// springs are bouncier and slower to settle, `calm` never overshoots.
+    pub fn motion(mut self, motion: Motion) -> Self {
+        self.use_motion(motion);
+        self.motion_fixed = true;
+        self
+    }
+
+    fn use_motion(&mut self, motion: Motion) {
+        if self.motion == Some(motion) {
+            return;
+        }
+        self.motion = Some(motion);
+        let scheme = scheme_of(motion);
+        self.pop = scheme.spatial_fast;
+        self.spring = match motion {
+            // The standard look keeps the springs it always had.
+            Motion::Standard => MotionToken::DefaultSpatial
+                .spring_config()
+                .expect("spatial tokens are springs"),
+            _ => scheme.spatial_default,
+        };
+        // The layout's spring can only be chosen while nothing is placed.
+        if self.targets.is_empty() {
+            self.boxes = AnimatedLayout::with_spring(self.spring);
+            self.boxes.set_reduced_motion(self.reduced_motion);
         }
     }
 
@@ -213,6 +275,7 @@ impl Scene {
 
     /// Show a document using its literal props.
     pub fn show(&mut self, doc: &Document) {
+        let doc = &*doc.resolved();
         let (w, h) = self.renderer.size();
         let layout = doc.layout(w, h);
         let views = static_views(doc, &layout, |_, _| None, |_| Vec::new());
@@ -221,6 +284,7 @@ impl Scene {
 
     /// Show a document with live values from `signals`.
     pub fn show_live<C>(&mut self, doc: &Document, signals: &Signals<C>, context: &C) {
+        let doc = &*doc.resolved();
         let (w, h) = self.renderer.size();
         let layout = doc.layout(w, h);
         let views = static_views(
@@ -233,6 +297,10 @@ impl Scene {
     }
 
     fn retarget(&mut self, doc: &Document, views: BTreeMap<String, View>) {
+        if !self.motion_fixed {
+            self.use_motion(doc.motion);
+        }
+        self.track_changes(doc, &views);
         let mut delay = 0.0;
         // Nodes in closed dialogs are not seen, so they take no turn in the
         // one-after-another entrance.
@@ -311,6 +379,9 @@ impl Scene {
             }
         }
         self.appear.retain(|id, _| views.contains_key(id));
+        self.pops.retain(|id, _| views.contains_key(id));
+        self.changed_at.retain(|id, _| views.contains_key(id));
+        self.emphasis.retain(|id, _| views.contains_key(id));
         self.numbers.retain(|id, _| views.contains_key(id));
         self.series.retain(|id, _| views.contains_key(id));
         self.rows.retain(|id, _| views.contains_key(id));
@@ -328,8 +399,82 @@ impl Scene {
         }
     }
 
+    /// Pulse nodes whose content changed, follow emphasis, and keep nodes
+    /// that left as fading ghosts.
+    fn track_changes(&mut self, doc: &Document, views: &BTreeMap<String, View>) {
+        let Some(old) = self.doc.take() else {
+            for node in doc.nodes() {
+                let level = emphasis_level(node);
+                self.emphasis
+                    .insert(node.id.clone(), Animated::resting(level, self.fade));
+            }
+            return;
+        };
+        for node in doc.nodes() {
+            let level = emphasis_level(node);
+            let fade = self.fade;
+            self.emphasis
+                .entry(node.id.clone())
+                .or_insert_with(|| Animated::resting(level, fade))
+                .set_target(level);
+            let Some(before) = old.node(&node.id) else {
+                continue;
+            };
+            let changed = before.props != node.props || before.emphasis != node.emphasis;
+            if !changed || crate::layout::is_layout_only(before, node) {
+                continue;
+            }
+            // Pulse on a change after a quiet spell: a press, not a stream.
+            let last = self.changed_at.insert(node.id.clone(), self.clock);
+            let quiet = last.is_none_or(|at| self.clock - at >= POP_QUIET);
+            if quiet && !self.reduced_motion {
+                self.pops
+                    .insert(node.id.clone(), Animated::new(1.0, 0.0, self.pop));
+            }
+        }
+        // Nodes that left: fade each out where it last was.
+        self.ghosts.retain(|g| !views.contains_key(&g.node.id));
+        if self.reduced_motion {
+            return;
+        }
+        for node in old.nodes() {
+            if views.contains_key(&node.id) || old.kind_of(node) == crate::Kind::Dialog {
+                continue;
+            }
+            let Some(mut view) = self.targets.get(&node.id).cloned() else {
+                continue;
+            };
+            if let Some(r) = self.boxes.rect(&node.id) {
+                view.rect = r;
+            }
+            view.appear = self.appear.get(&node.id).map_or(1.0, |a| a.spring.value());
+            view.draw = 1.0;
+            view.pop = 0.0;
+            if let Some(n) = self.numbers.get(&node.id) {
+                if view.number.is_some() {
+                    view.number = Some(n.value());
+                }
+            }
+            let mut ghost = node.clone();
+            ghost.children.clear();
+            let from = view.appear.clamp(0.0, 1.0);
+            self.ghosts.push(Ghost {
+                node: ghost,
+                view,
+                fade: Animated::new(from, 0.0, self.fade),
+            });
+        }
+    }
+
     /// Jump every animation to its end.
     pub fn settle(&mut self) {
+        self.ghosts.clear();
+        for p in self.pops.values_mut() {
+            p.settle();
+        }
+        for e in self.emphasis.values_mut() {
+            e.settle();
+        }
         for a in self.appear.values_mut() {
             a.spring.set_target(1.0);
             a.spring.settle();
@@ -384,6 +529,17 @@ impl Scene {
             active |= open.advance(dt);
             active |= scale.advance(dt);
         }
+        for p in self.pops.values_mut() {
+            active |= p.advance(dt);
+        }
+        for e in self.emphasis.values_mut() {
+            active |= e.advance(dt);
+        }
+        for g in &mut self.ghosts {
+            active |= g.fade.advance(dt);
+        }
+        self.ghosts
+            .retain(|g| g.fade.value() > 0.01 || g.fade.target() > 0.0);
         active |= self.ring.advance(dt);
         active
     }
@@ -426,7 +582,22 @@ impl Scene {
                 view.open = open.value().clamp(0.0, 1.0);
                 view.scale = scale.value();
             }
+            if let Some(p) = self.pops.get(id) {
+                view.pop = p.value();
+            }
+            if let Some(e) = self.emphasis.get(id) {
+                view.emphasis = e.value();
+            }
         }
-        self.renderer.paint(doc, &views, self.ring.frame())
+        let ghosts: Vec<(Node, View)> = self
+            .ghosts
+            .iter()
+            .map(|g| {
+                let mut view = g.view.clone();
+                view.appear = g.fade.value().clamp(0.0, 1.0);
+                (g.node.clone(), view)
+            })
+            .collect();
+        self.renderer.paint(doc, &views, self.ring.frame(), &ghosts)
     }
 }

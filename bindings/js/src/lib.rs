@@ -291,6 +291,43 @@ impl Document {
         self.history.can_redo()
     }
 
+    /// Run the document's timers for `dt_ms` milliseconds. Returns whether
+    /// the state changed (then show the document again).
+    pub fn tick(&mut self, dt_ms: f64) -> Result<bool, JsError> {
+        self.inner.tick(dt_ms).map_err(js_err)
+    }
+
+    /// Whether the document has timers, so a host keeps ticking it.
+    #[wasm_bindgen(getter, js_name = hasTimers)]
+    pub fn has_timers(&self) -> bool {
+        !self.inner.timers.is_empty()
+    }
+
+    /// The whole state as JSON text (an object).
+    #[wasm_bindgen(js_name = stateJson)]
+    pub fn state_json(&self) -> String {
+        self.inner.state.to_string()
+    }
+
+    /// Set one state value (JSON text), as a one-step change.
+    #[wasm_bindgen(js_name = setState)]
+    pub fn set_state(&mut self, name: &str, value_json: &str) -> Result<(), JsError> {
+        let value = parse(value_json)?;
+        let patch = self.inner.patch("state").set_state(name, value);
+        self.history.apply(&mut self.inner, patch).map_err(js_err)
+    }
+
+    /// Evaluate a formula against the state. Returns JSON text.
+    pub fn eval(&self, formula: &str) -> Result<String, JsError> {
+        self.inner.eval(formula).map(|v| v.to_string()).map_err(js_err)
+    }
+
+    /// Formulas that fail right now, as JSON text (an array of strings).
+    #[wasm_bindgen(js_name = logicErrors)]
+    pub fn logic_errors(&self) -> String {
+        weaver_genui::Json::from(self.inner.logic_errors()).to_string()
+    }
+
     /// Node rectangles for a `width × height` area, as JSON text:
     /// `{ "id": { "x", "y", "width", "height" } }`.
     pub fn layout(&self, width: f64, height: f64) -> String {

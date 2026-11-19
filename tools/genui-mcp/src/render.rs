@@ -1160,6 +1160,8 @@ pub struct View {
     checked_at: f64,
     /// Rasterised chart SVGs.
     raster: crate::svg::Raster,
+    /// The lesson renderer, for documents with state.
+    lesson: crate::lesson::LessonView,
 }
 
 impl View {
@@ -1195,6 +1197,20 @@ impl View {
             // egui installs the fonts next frame; lay out and draw then.
             self.sent.clear();
             ctx.request_repaint();
+            return;
+        }
+        if m.lesson {
+            let frame = self.lesson.ui(ctx, &mut m, &self.theme.name, now);
+            drop(m);
+            if frame.notify {
+                cvar.notify_all();
+            }
+            self.fit_height(ctx, frame.content_height - 2.0 * MARGIN);
+            if frame.animating || ctx.input(|i| i.pointer.any_down()) {
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
             return;
         }
         let t = self.theme.clone();
@@ -1372,7 +1388,18 @@ impl View {
             cvar.notify_all();
         }
 
-        // Fit the window to its content.
+        self.fit_height(ctx, content_h);
+
+        if animating || self.pressed.is_some() || self.confirm.is_some() {
+            ctx.request_repaint();
+        } else {
+            // Agents' changes wake the window; this is only a safety net.
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+    }
+
+    /// Fit the window to its content.
+    fn fit_height(&mut self, ctx: &egui::Context, content_h: f32) {
         if self.auto_height && content_h > 0.0 {
             let want = (content_h + 2.0 * MARGIN).clamp(120.0, 1000.0).round();
             if (want - self.asked_height).abs() > 2.0 {
@@ -1392,13 +1419,6 @@ impl View {
                 }
                 ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
             }
-        }
-
-        if animating || self.pressed.is_some() || self.confirm.is_some() {
-            ctx.request_repaint();
-        } else {
-            // Agents' changes wake the window; this is only a safety net.
-            ctx.request_repaint_after(Duration::from_secs(1));
         }
     }
 

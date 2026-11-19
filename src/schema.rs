@@ -212,6 +212,8 @@ pub fn props_of(kind: Kind) -> &'static [PropSpec] {
             p!("series", Numbers, "up to 128 numbers"),
             p!("labels", Texts, "x labels, or slice names for donut"),
             p!("series_name", Text, "legend name"),
+            p!("min", Number, "fixed bottom of the y axis"),
+            p!("max", Number, "fixed top of the y axis"),
         ],
         Kind::CodePreview | Kind::Terminal => &[p!("content", Text, "the code or output")],
         Kind::Action => &[
@@ -387,6 +389,9 @@ fn node_schema(component: &Component) -> Json {
     schema
 }
 
+/// What a state name looks like.
+const NAME_PATTERN: &str = "^[A-Za-z_][A-Za-z0-9_]*$";
+
 fn action_schema() -> Json {
     let kind = |name: &str, props: Json, required: &[&str]| {
         Json::object()
@@ -438,6 +443,29 @@ fn action_schema() -> Json {
         Json::object().with("target", Json::object().with("type", "string")),
         &["kind"],
     );
+    let changes = Json::object()
+        .with("type", "object")
+        .with(
+            "description",
+            "state name to a formula (text) or a literal value",
+        )
+        .with(
+            "propertyNames",
+            Json::object().with("pattern", NAME_PATTERN),
+        );
+    let update = kind(
+        "update",
+        Json::object()
+            .with(
+                "if",
+                Json::object()
+                    .with("type", "string")
+                    .with("description", "a formula; when false, \"else\" applies"),
+            )
+            .with("set", changes.clone())
+            .with("else", changes),
+        &["kind"],
+    );
     Json::object().with("type", "array").with(
         "items",
         Json::object()
@@ -448,14 +476,31 @@ fn action_schema() -> Json {
                     .with("on", Json::object().with("const", "press"))
                     .with(
                         "action",
-                        Json::object()
-                            .with("oneOf", Json::Arr(vec![command, toggle, set, open, close])),
+                        Json::object().with(
+                            "oneOf",
+                            Json::Arr(vec![command, toggle, set, open, close, update]),
+                        ),
                     ),
             )
             .with("required", strings(["on", "action"]))
             .with("additionalProperties", false),
     )
 }
+
+/// How to write interactive documents, for [`Catalog::prompt`].
+const INTERACTIVE_GUIDE: &str = "
+Interactive documents (lessons, simulations, quizzes): give the document \"state\": {name: value} \
+and \"motion\": \"expressive\". Bind any prop to a formula with a leading = : \
+\"bind\": {\"title\": \"='Count: ' + count\"}. Formulas use + - * / % ^, < <= > >= == !=, \
+&& || !, c ? a : b, xs[i], 'text', [lists], pi, and functions abs min max clamp round floor \
+ceil sqrt pow sin cos tan exp ln lerp len range map filter count sum avg first last push pop \
+shift slice sort contains join fixed str num upper lower, with arrow functions: \
+map(range(60), i => amp * sin(i / 6)). Bind \"visible\" to hide a node and \"emphasis\" \
+(low|normal|high) to highlight one. A control bound to a bare name (\"value\": \"=amp\") \
+reads and writes that state. Buttons change state with an update action; every formula in \
+\"set\" reads the state from before the press. \"timers\": [{\"every\": ms, \"if\": formula, \
+\"set\": {...}}] animate over time. Give charts \"min\"/\"max\" so changes stay visible.
+";
 
 impl Catalog {
     /// Components a generator should use: everything except the legacy
@@ -485,7 +530,7 @@ impl Catalog {
                     .with("type", "object")
                     .with(
                         "description",
-                        "prop name to a live source the host registered",
+                        "prop name to a live source the host registered, or to \"=formula\" over the document state",
                     )
                     .with(
                         "additionalProperties",
@@ -517,6 +562,51 @@ impl Catalog {
                         "revision",
                         Json::object().with("type", "integer").with("minimum", 1),
                     )
+                    .with(
+                        "motion",
+                        Json::object().with("enum", strings(["standard", "expressive", "calm"])),
+                    )
+                    .with(
+                        "state",
+                        Json::object()
+                            .with("type", "object")
+                            .with(
+                                "description",
+                                "named values that formulas read and update actions change",
+                            )
+                            .with(
+                                "propertyNames",
+                                Json::object().with("pattern", NAME_PATTERN),
+                            )
+                            .with("maxProperties", crate::logic::MAX_STATE),
+                    )
+                    .with(
+                        "timers",
+                        Json::object()
+                            .with("type", "array")
+                            .with("maxItems", crate::logic::MAX_TIMERS)
+                            .with(
+                                "items",
+                                Json::object()
+                                    .with("type", "object")
+                                    .with(
+                                        "properties",
+                                        Json::object()
+                                            .with(
+                                                "every",
+                                                Json::object()
+                                                    .with("type", "number")
+                                                    .with("minimum", 16)
+                                                    .with("description", "period in ms"),
+                                            )
+                                            .with("if", Json::object().with("type", "string"))
+                                            .with("set", Json::object().with("type", "object"))
+                                            .with("else", Json::object().with("type", "object")),
+                                    )
+                                    .with("required", strings(["every"]))
+                                    .with("additionalProperties", false),
+                            ),
+                    )
                     .with("root", reference("node")),
             )
             .with(
@@ -543,7 +633,8 @@ impl Catalog {
              | {\"kind\": \"toggle_local\"} \
              | {\"kind\": \"set_local_property\", \"property\": \"value\", \"value\": ...} \
              | {\"kind\": \"open_dialog\", \"target\": \"dialog id\"} \
-             | {\"kind\": \"close_dialog\"}\n",
+             | {\"kind\": \"close_dialog\"} \
+             | {\"kind\": \"update\", \"if\": formula, \"set\": {name: formula}, \"else\": {name: formula}}\n",
         );
         let _ = writeln!(
             out,
@@ -593,6 +684,7 @@ impl Catalog {
             "\nAny node may also set layout props: width, height, grow, gap, padding, \
              align, justify, columns, span.\n",
         );
+        out.push_str(INTERACTIVE_GUIDE);
         out
     }
 }

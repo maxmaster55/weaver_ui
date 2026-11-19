@@ -84,9 +84,18 @@ fn custom_components_appear_in_schema_and_prompt() {
 #[test]
 fn prompt_is_short_and_marks_required_props() {
     let prompt = Catalog::standard().prompt();
-    assert!(prompt.len() < 4096, "prompt grew to {} bytes", prompt.len());
+    // About 3 KB of components plus 1 KB on interactive documents.
+    assert!(prompt.len() < 4608, "prompt grew to {} bytes", prompt.len());
     assert!(prompt
         .contains("- button (leaf): label*, icon, variant (primary|secondary|danger), confirm."));
     assert!(prompt.contains("Nest at most 6 levels and use at most 80 nodes."));
     assert!(!prompt.contains("watch_"));
+}
+
+#[test]
+fn the_agent_tile_example_validates_against_the_tiles_catalog() {
+    // scripts/check-schema.py skips it: the exported schema describes the
+    // standard catalog, not agent tiles.
+    let text = include_str!("../examples/agent-tile.wui.json");
+    weaver_genui::Document::from_json_with(text, weaver_genui::Catalog::tiles()).unwrap();
 }

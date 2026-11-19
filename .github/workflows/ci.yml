@@ -16,7 +16,7 @@ jobs:
         run: |
           pip install jsonschema
           cargo run -q --example schema -- --json > schema.json
-          python3 scripts/check-schema.py schema.json examples/*.wui.json
+          python3 scripts/check-schema.py schema.json examples/*.wui.json examples/lessons/*.wui.json
   js:
     runs-on: ubuntu-latest
     steps:

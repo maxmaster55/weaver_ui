@@ -105,6 +105,14 @@ pub enum Op {
         /// Where among the new parent's children.
         position: Position,
     },
+    /// Set (or add) the document state value `name` (see
+    /// [`logic`](crate::logic)).
+    SetState {
+        /// The state name.
+        name: String,
+        /// The new value.
+        value: Json,
+    },
 }
 
 /// Where [`Op::InsertNode`] and [`Op::MoveNode`] put a node among its
@@ -171,6 +179,9 @@ fn missing_node(id: &str) -> Error {
 impl Op {
     pub(crate) fn apply_to(&self, root: &mut Node) -> Result<()> {
         match self {
+            Op::SetState { .. } => Err(Error::BadPatch(
+                "set_state applies to a document, not a node".into(),
+            )),
             Op::SetProperty {
                 node_id,
                 path,
@@ -278,6 +289,10 @@ impl Op {
 
     fn to_json(&self) -> Json {
         match self {
+            Op::SetState { name, value } => Json::object()
+                .with("op", "set_state")
+                .with("name", name)
+                .with("value", value.clone()),
             Op::SetProperty {
                 node_id,
                 path,
@@ -427,6 +442,14 @@ impl Patch {
         self.set_path(node_id, format!("/bind/{prop}"), source_id.into())
     }
 
+    /// Set the document state value `name` (see [`logic`](crate::logic)).
+    pub fn set_state(self, name: impl Into<String>, value: impl Into<Json>) -> Self {
+        self.op(Op::SetState {
+            name: name.into(),
+            value: value.into(),
+        })
+    }
+
     /// Insert `node` as child number `index` of `parent_id`.
     pub fn insert(self, parent_id: impl Into<String>, index: usize, node: Node) -> Self {
         self.op(Op::InsertChild {
@@ -553,6 +576,10 @@ fn parse_op(value: &Json) -> Result<Op> {
             parent_id: str_field(value, kind, "parent_id")?,
             node: parse_node(field(value, kind, "node")?, 1)?,
             position: Position::parse(value, kind)?,
+        },
+        "set_state" => Op::SetState {
+            name: str_field(value, kind, "name")?,
+            value: value.get("value").cloned().unwrap_or(Json::Null),
         },
         "move_node" => Op::MoveNode {
             node_id: str_field(value, kind, "node_id")?,

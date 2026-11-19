@@ -187,3 +187,30 @@ test("dialogs open from a button, trap focus and close on Escape", () => {
   assert.equal(reply.activation.type, "changed");
   assert.equal(doc.node("info").props.open, false);
 });
+
+test("interactive documents keep state, run rules and timers", () => {
+  const doc = Document.fromJson({
+    version: "1.0", document_id: "lesson", revision: 1,
+    state: { count: 0, running: false },
+    timers: [{ every: 100, if: "running", set: { count: "count + 1" } }],
+    root: { id: "page", type: "page", children: [
+      { id: "shown", type: "value", props: { label: "Count" }, bind: { value: "=count" } },
+      { id: "add", type: "button", props: { label: "Add" },
+        actions: [{ on: "press", action: { kind: "update", set: { count: "count + 1" } } }] },
+      { id: "run", type: "toggle", props: { label: "Run" }, bind: { on: "=running" } },
+      { id: "big", type: "toast", props: { message: "Big!" }, bind: { visible: "=count > 2" } },
+    ] },
+  });
+  assert.deepEqual(doc.press("add"), { type: "changed" });
+  assert.equal(doc.state.count, 1);
+  assert.equal(doc.eval("count * 10"), 10);
+  doc.press("run");
+  assert.equal(doc.state.running, true);
+  assert.ok(doc.hasTimers);
+  assert.ok(doc.tick(250));
+  assert.equal(doc.state.count, 3);
+  assert.ok(new Renderer(400, 300).render(doc).includes("Big!"));
+  doc.undo(); // back to before "run" was pressed
+  assert.equal(doc.state.running, false);
+  assert.deepEqual(doc.logicErrors(), []);
+});

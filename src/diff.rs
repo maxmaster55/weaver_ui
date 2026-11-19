@@ -45,7 +45,23 @@ impl Document {
         let mut patch = self.patch(format!("diff-{}", self.revision));
         patch.operations = diff_nodes(&self.root, &target.root);
         patch
+            .operations
+            .extend(diff_state(&self.state, &target.state));
+        patch
     }
+}
+
+/// `set_state` operations that turn the state `from` into `to`.
+pub(crate) fn diff_state(from: &Json, to: &Json) -> Vec<Op> {
+    to.as_obj()
+        .unwrap_or(&[])
+        .iter()
+        .filter(|(name, value)| from.get(name) != Some(value))
+        .map(|(name, value)| Op::SetState {
+            name: name.clone(),
+            value: value.clone(),
+        })
+        .collect()
 }
 
 /// Operations that turn the tree `from` into the tree `to`.

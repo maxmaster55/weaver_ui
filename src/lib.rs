@@ -55,6 +55,7 @@ mod diff;
 mod document;
 pub mod draw;
 mod error;
+pub mod expr;
 mod focus;
 mod history;
 mod input;
@@ -62,6 +63,7 @@ mod interact;
 mod json;
 #[cfg(feature = "layout")]
 pub mod layout;
+pub mod logic;
 #[cfg(feature = "motion")]
 pub mod motion;
 mod node;
@@ -83,6 +85,7 @@ pub use focus::{Focus, Key};
 pub use history::{History, DEFAULT_HISTORY_LIMIT};
 pub use interact::{Action, Activation, HitRegion};
 pub use json::{parse_json, Json};
+pub use logic::{Rule, Timer};
 pub use node::{has_binding, Emphasis, Node};
 pub use patch::{parse_patch, set_node_property, Op, Patch, Position};
 pub use signals::{
@@ -97,7 +100,7 @@ pub use validate::MAX_LITERAL_SERIES;
 pub mod prelude {
     pub use crate::{
         Action, Activation, Catalog, Component, DataQuality, Document, Emphasis, Error, Focus,
-        History, Json, Key, Kind, Limits, Motion, Node, Patch, SignalValue, Signals,
+        History, Json, Key, Kind, Limits, Motion, Node, Patch, Rule, SignalValue, Signals,
     };
 }
 

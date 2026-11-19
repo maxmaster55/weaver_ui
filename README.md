@@ -25,6 +25,10 @@ built-in animated SVG renderer.
 - **Interaction**: toggles, sliders, tables, text inputs and choices update
   locally, by pointer or keyboard; buttons hand you a command to run with
   your own permissions.
+- **Logic**: documents can keep state, compute props with small safe
+  formulas, change state on a press and run timers. That is enough for
+  interactive lessons, simulations and quizzes, like the explainers chat
+  assistants draw, and it is still plain data a model can write.
 - **Made for models**: the catalog exports a JSON Schema and a prompt guide,
   so an LLM writes documents that validate, and `diff` turns a whole new
   document into a minimal patch. Stream a reply and the UI builds itself
@@ -37,6 +41,7 @@ built-in animated SVG renderer.
   content. The core has no dependencies.
 
 [Install](#install) · [A document in 20 lines](#a-document-in-20-lines) ·
+[Interactive lessons](#interactive-lessons) ·
 [Models](#generate-it-with-a-model) · [Live data](#live-data) ·
 [Draw it](#draw-it) · [Gallery](#gallery) · [Tables](#tables) ·
 [Keyboard and text input](#keyboard-and-text-input) · [Dialogs](#dialogs) · [Undo](#undo-and-redo) ·
@@ -104,10 +109,86 @@ Load it with `Document::from_json(text)`, and patches with `Patch::from_json`
 and `doc.apply(patch)`. See [examples/ops-dashboard.wui.json](examples/ops-dashboard.wui.json)
 and [its patch](examples/ops-dashboard.patch.json) for the dashboard above.
 
+## Interactive lessons
+
+A document can be a small program: it keeps **state**, computes props from
+it with **formulas**, changes it with **rules** when the reader presses
+something, and can run **timers**. A model can write a lesson that the
+reader plays with, and you never run code from it: formulas are a tiny
+bounded language over the document's own state.
+
+<p align="center">
+  <img src="assets/lesson.gif" width="680" alt="A lesson on bounded channels: pressing Send puts Msg 1 in the buffer, a second Send finds it full and the sender card lights up as suspended, Receive frees the slot and the waiting message moves in, then the capacity goes up to 2">
+</p>
+<p align="center"><em><a href="examples/lessons/channel.wui.json">channel.wui.json</a>: what <code>channel(1)</code> means, by trying it. One document, no host code.</em></p>
+
+- `"state": {"count": 0}` holds named values (numbers, text, booleans, lists).
+- `"bind": {"title": "='Count: ' + count"}` computes a prop. Formulas have
+  arithmetic, comparisons, `c ? a : b`, lists with `map`/`filter`/`range`
+  and arrow functions, and math and text functions (see
+  [`expr`](src/expr.rs)). Bind `visible` to show or hide a node and
+  `emphasis` to light one up.
+- `"bind": {"value": "=amp"}` on a slider, toggle, stepper, choice, tabs or
+  input is two-way: the control reads and writes the state `amp`.
+- An `update` action changes state on a press:
+  `{"kind": "update", "if": "len(queue) < capacity", "set": {"queue": "push(queue, next)"}, "else": {...}}`.
+- `"timers": [{"every": 100, "if": "playing", "set": {"phase": "phase + 0.3"}}]`
+  run on the clock you drive with `doc.tick(ms)` (the browser `mount` does it for you).
+
+```rust
+use weaver_genui::prelude::*;
+
+let mut doc = Document::new(
+    "quiz",
+    Node::new("page", "page")
+        .child(Node::new("q", "choice").prop("items", vec!["O(n)", "O(log n)", "O(n²)"]).bind("selected", "=answer"))
+        .child(Node::new("check", "button").prop("label", "Check")
+            .on_press(Rule::new().set("checked", true)))
+        .child(Node::new("verdict", "toast")
+            .bind("message", "=answer == 'O(log n)' ? 'Right: each step halves the range.' : 'Not quite. How much is left after one step?'")
+            .bind("visible", "=checked")),
+)
+.with_state("answer", "O(n)")
+.with_state("checked", false);
+doc.validate()?; // a typo in a formula or a state name is an error here
+
+doc.press("q")?;     // the choice writes `answer`
+doc.press("check")?; // the rule sets `checked`
+let shown = doc.resolved(); // what renderers draw: formulas filled in, hidden nodes gone
+assert_eq!(shown.node("verdict").unwrap().str_prop("message"), Some("Right: each step halves the range."));
+# Ok::<(), weaver_genui::Error>(())
+```
+
+State changes are ordinary revisioned patches (`set_state`), so undo,
+`diff` and streaming work as before. `Catalog::prompt()` teaches models the
+formula language, and `doc.logic_errors()` tells them what failed.
+
+<p align="center">
+  <img src="assets/wave.gif" width="680" alt="A wave explorer: dragging the amplitude and frequency sliders reshapes a sine chart, and Play starts a timer that makes the wave travel">
+</p>
+<p align="center"><em><a href="examples/lessons/wave.wui.json">wave.wui.json</a>: sliders bound to state drive a chart, and a timer animates the phase.</em></p>
+
+### Expressive motion
+
+Give a document `"motion": "expressive"` and the `Scene` uses the
+expressive springs from [weave-motion](https://github.com/maxmaster55/weave-motion):
+boxes bounce into their new places, numbers overshoot and settle, and
+`calm` does the opposite. On top of that, in every style:
+
+- a node whose content changes swells and flashes its edge, once per
+  change (a steady stream, like a playing chart, doesn't flicker),
+- `emphasis` fades smoothly: `high` lights the edge in the accent colour,
+  `low` recedes,
+- nodes that leave (removed by a patch, or hidden by `visible`) fade out
+  where they were while the rest reflow around them.
+
+`Scene::new(..).motion(Motion::Expressive)` forces a style whatever the
+document asks for.
+
 ## Generate it with a model
 
 The catalog can describe itself. `catalog.prompt()` is a short guide (about
-3 KB) to put in a system prompt, and `catalog.json_schema()` is a JSON Schema
+4 KB) to put in a system prompt, and `catalog.json_schema()` is a JSON Schema
 for whole documents that you can hand to any structured-output API, so the
 model can only produce documents of the right shape.
 
@@ -522,13 +603,21 @@ with `motion::TileMotion` (feature `motion`).
 
 [`tools/genui-mcp`](tools/genui-mcp) is an MCP server that opens these
 documents as native desktop windows, so an agent can show its progress and ask
-for approvals. The windows look and move like the rest of this page: the Rune
+for approvals. It also opens [interactive lessons](#interactive-lessons):
+ask your agent to explain something and it can open a window you play with. The windows look and move like the rest of this page: the Rune
 theme by default (or `pixel`, or your desktop's theme), and every card drawn by
 a pen as it appears.
 
-<p align="center">
-  <img src="assets/agent-window.gif" width="420" alt="An agent window drawing itself card by card, then updating as the agent works through its plan">
-</p>
+<table>
+  <tr>
+    <td><img src="assets/agent-window.gif" alt="An agent window drawing itself card by card, then updating as the agent works through its plan"></td>
+    <td><img src="tools/genui-mcp/assets/lesson-window.gif" alt="A lesson window an agent opened: Send fills a bounded channel's buffer, a second Send suspends the sender, Receive frees it"></td>
+  </tr>
+  <tr>
+    <td align="center"><em>An agent's progress window.</em></td>
+    <td align="center"><em>A lesson window, clicked through by hand.</em></td>
+  </tr>
+</table>
 
 Install it, with the fonts, and register it with Claude Code, Codex, opencode
 and Antigravity in one go (Debian/Ubuntu/Mint, Fedora, Arch, openSUSE or
@@ -565,6 +654,7 @@ mount(document.querySelector("#app"), Document.fromJson(json), {
 | Content | `header`, `text`, `label`, `value`, `status`, `badge`, `icon`, `divider`, `code`, `terminal` |
 | Data | `table`, `chart` (line, area, bar, donut), `sparkline`, `meter`, `arc_meter`, `progress` |
 | Input | `button`, `input`, `toggle`, `slider`, `choice`, `stepper`, `tabs`, `item` |
+| Logic | document `state` and `timers`, `=formula` bindings, `update` actions |
 | Feedback | `toast`, `loading`, `empty`, `error` |
 
 Icons are any of the 4,400+ names in [weaver-icons](https://github.com/maxmaster55/weaver-icons).

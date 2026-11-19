@@ -64,6 +64,18 @@ export class Document {
   focusOrder(): string[];
   setValue(nodeId: string, value: Json): this;
   layout(width: number, height: number): Record<string, Rect>;
+  /** The document's state: named values that formulas read and rules change. */
+  readonly state: Record<string, any>;
+  /** Set one state value, as one undoable step. */
+  setState(name: string, value: any): this;
+  /** Evaluate a formula against the state, e.g. `doc.eval("count * 2")`. */
+  eval(formula: string): any;
+  /** Formulas that fail right now, as `"node.prop: message"` strings. */
+  logicErrors(): string[];
+  /** Whether the document has timers that need `tick`. */
+  readonly hasTimers: boolean;
+  /** Run the timers for `dtMs` milliseconds. Returns whether the state changed. */
+  tick(dtMs: number): boolean;
 }
 
 export class Signals {
