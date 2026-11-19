@@ -57,6 +57,7 @@ pub mod draw;
 mod error;
 pub mod expr;
 mod focus;
+mod hints;
 mod history;
 mod input;
 mod interact;

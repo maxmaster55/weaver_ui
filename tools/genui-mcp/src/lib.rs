@@ -10,6 +10,7 @@ pub mod lesson;
 pub mod model;
 pub mod render;
 pub mod svg;
+pub mod teach;
 pub mod theme;
 pub mod watch;
 
@@ -153,8 +154,16 @@ pub fn check_document(text: &str) -> Result<Document, String> {
     } else {
         Catalog::tiles()
     };
-    let doc =
-        Document::from_json_with(text, catalog).map_err(|e| format!("invalid document: {e}"))?;
+    let doc = Document::from_json_with(text, catalog).map_err(|e| {
+        let fix = serde_json::from_str::<Value>(text)
+            .ok()
+            .filter(|_| !is_lesson(text))
+            .and_then(|v| teach::missing_state(&v));
+        match fix {
+            Some(fix) => format!("invalid document: {e}. {fix}"),
+            None => format!("invalid document: {e}"),
+        }
+    })?;
     match doc.logic_errors().first() {
         Some(e) => Err(format!("invalid document: formula {e}")),
         None => Ok(doc),

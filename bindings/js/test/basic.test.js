@@ -213,4 +213,5 @@ test("interactive documents keep state, run rules and timers", () => {
   doc.undo(); // back to before "run" was pressed
   assert.equal(doc.state.running, false);
   assert.deepEqual(doc.logicErrors(), []);
+  assert.ok(doc.hints()[0].startsWith("nothing explains what just happened"));
 });

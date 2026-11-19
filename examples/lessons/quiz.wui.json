@@ -1,0 +1,55 @@
+{
+  "version": "1.0",
+  "document_id": "lesson-quiz",
+  "revision": 1,
+  "state": {
+    "questions": [
+      "A loop inside a loop over the same list of n items takes…",
+      "Looking up a key in a hash map takes, on average…",
+      "Binary search on a sorted list of n items takes…"
+    ],
+    "options": [["O(n)", "O(n log n)", "O(n²)"], ["O(1)", "O(log n)", "O(n)"], ["O(log n)", "O(n)", "O(1)"]],
+    "answers": ["O(n²)", "O(1)", "O(log n)"],
+    "why": [
+      "Each of the n outer steps runs n inner steps: n × n.",
+      "The key's hash points straight at its bucket, whatever the size.",
+      "Every comparison throws away half of what is left."
+    ],
+    "i": 0, "pick": "", "checked": false, "score": 0
+  },
+  "root": {
+    "id": "page", "type": "page", "props": { "gap": 14 },
+    "children": [
+      { "id": "title", "type": "header", "props": { "title": "Big-O check", "icon": "graduation-cap" },
+        "bind": { "subtitle": "='Question ' + (i + 1) + ' of ' + len(questions)",
+                  "status_label": "=score + ' / ' + len(questions)" } },
+      { "id": "card", "type": "card", "props": { "title": "Question" },
+        "bind": { "title": "=questions[i]" },
+        "children": [
+          { "id": "pick", "type": "choice", "props": { "items": [] },
+            "bind": { "items": "=options[i]", "selected": "=pick" } }
+        ] },
+      { "id": "verdict", "type": "status", "props": { "label": "" },
+        "bind": { "visible": "=checked",
+                  "label": "=pick == answers[i] ? 'Right!' : 'Not quite: it is ' + answers[i]",
+                  "tone": "=pick == answers[i] ? 'good' : 'bad'" } },
+      { "id": "why", "type": "label", "props": { "content": "" },
+        "bind": { "visible": "=checked", "content": "=why[i]" } },
+      { "id": "controls", "type": "row", "props": { "gap": 10 },
+        "children": [
+          { "id": "check", "type": "button", "props": { "label": "Check", "icon": "check", "variant": "primary", "grow": 1 },
+            "bind": { "visible": "=!checked" },
+            "actions": [{ "on": "press", "action": { "kind": "update", "if": "pick != ''",
+              "set": { "checked": "true", "score": "pick == answers[i] ? score + 1 : score" } } }] },
+          { "id": "next", "type": "button", "props": { "label": "Next question", "icon": "arrow-right", "variant": "primary", "grow": 1 },
+            "bind": { "visible": "=checked && i < len(questions) - 1" },
+            "actions": [{ "on": "press", "action": { "kind": "update",
+              "set": { "i": "i + 1", "pick": "''", "checked": "false" } } }] },
+          { "id": "again", "type": "button", "props": { "label": "Start over", "icon": "rotate-ccw", "grow": 1 },
+            "bind": { "visible": "=checked && i == len(questions) - 1" },
+            "actions": [{ "on": "press", "action": { "kind": "update",
+              "set": { "i": "0", "pick": "''", "checked": "false", "score": "0" } } }] }
+        ] }
+    ]
+  }
+}

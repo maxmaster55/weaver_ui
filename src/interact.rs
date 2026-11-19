@@ -382,13 +382,14 @@ impl Document {
                 self.set_local_property(node_id, property, Json::Bool(value))
                     .map(|_| Activation::Changed)
             }
-            Kind::Tabs => {
+            Kind::Tabs | Kind::Choice => {
                 if node.is_bound("selected") {
                     return Ok(Activation::None);
                 }
+                let key = if kind == Kind::Tabs { "tabs" } else { "items" };
                 let options: Vec<Json> = node
                     .props
-                    .get("tabs")
+                    .get(key)
                     .and_then(Json::as_arr)
                     .unwrap_or(&[])
                     .iter()
@@ -399,40 +400,22 @@ impl Document {
                 if count == 0 {
                     return Ok(Activation::None);
                 }
-                let width = region.width.min(300);
-                let left = region.x + (region.width - width) / 2;
-                let index = (((x - left).max(0) as i64 * count as i64) / width.max(1) as i64)
-                    .min(count as i64 - 1) as usize;
+                let index = if region.width > 1 {
+                    // The options split the whole node evenly, as the
+                    // renderer draws them: pick the one under the pointer.
+                    (((x - region.x).max(0) as i64 * count as i64) / region.width as i64)
+                        .min(count as i64 - 1) as usize
+                } else {
+                    // No pointer (`press`): move to the next option.
+                    let selected = node.props.get("selected");
+                    let at = options.iter().position(|item| Some(item) == selected);
+                    (at.unwrap_or(0) + 1) % count
+                };
+                if node.props.get("selected") == Some(&options[index]) {
+                    return Ok(Activation::None);
+                }
                 self.set_local_property(node_id, "selected", options[index].clone())
                     .map(|_| Activation::Changed)
-            }
-            Kind::Choice => {
-                if node.is_bound("selected") {
-                    return Ok(Activation::None);
-                }
-                let options: Vec<Json> = node
-                    .props
-                    .get("items")
-                    .and_then(Json::as_arr)
-                    .unwrap_or(&[])
-                    .iter()
-                    .filter(|item| item.as_str().is_some())
-                    .cloned()
-                    .collect();
-                if options.is_empty() {
-                    return Ok(Activation::None);
-                }
-                let selected = node.props.get("selected").and_then(Json::as_str);
-                let index = options
-                    .iter()
-                    .position(|item| item.as_str() == selected)
-                    .unwrap_or(0);
-                self.set_local_property(
-                    node_id,
-                    "selected",
-                    options[(index + 1) % options.len()].clone(),
-                )
-                .map(|_| Activation::Changed)
             }
             Kind::Stepper => {
                 if node.is_bound("value") {

@@ -72,6 +72,8 @@ export class Document {
   eval(formula: string): any;
   /** Formulas that fail right now, as `"node.prop: message"` strings. */
   logicErrors(): string[];
+  /** Advice on making a lesson teach well: controls bound to nothing, buttons without actions, ... */
+  hints(): string[];
   /** Whether the document has timers that need `tick`. */
   readonly hasTimers: boolean;
   /** Run the timers for `dtMs` milliseconds. Returns whether the state changed. */

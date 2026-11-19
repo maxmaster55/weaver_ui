@@ -319,13 +319,21 @@ impl Document {
 
     /// Evaluate a formula against the state. Returns JSON text.
     pub fn eval(&self, formula: &str) -> Result<String, JsError> {
-        self.inner.eval(formula).map(|v| v.to_string()).map_err(js_err)
+        self.inner
+            .eval(formula)
+            .map(|v| v.to_string())
+            .map_err(js_err)
     }
 
     /// Formulas that fail right now, as JSON text (an array of strings).
     #[wasm_bindgen(js_name = logicErrors)]
     pub fn logic_errors(&self) -> String {
         weaver_genui::Json::from(self.inner.logic_errors()).to_string()
+    }
+
+    /// Advice on making a lesson teach well, as JSON text (an array of strings).
+    pub fn hints(&self) -> String {
+        weaver_genui::Json::from(self.inner.hints()).to_string()
     }
 
     /// Node rectangles for a `width × height` area, as JSON text:

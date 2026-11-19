@@ -134,6 +134,10 @@ bounded language over the document's own state.
   `{"kind": "update", "if": "len(queue) < capacity", "set": {"queue": "push(queue, next)"}, "else": {...}}`.
 - `"timers": [{"every": 100, "if": "playing", "set": {"phase": "phase + 0.3"}}]`
   run on the clock you drive with `doc.tick(ms)` (the browser `mount` does it for you).
+- `doc.hints()` reviews a lesson the way a teacher would: a slider that
+  writes no state, a button without an action, state nobody sees, a chart
+  whose axis rescales, a timer that never stops, no line that explains
+  what just happened. Models get these back and fix them.
 
 ```rust
 use weaver_genui::prelude::*;
@@ -168,12 +172,34 @@ formula language, and `doc.logic_errors()` tells them what failed.
 </p>
 <p align="center"><em><a href="examples/lessons/wave.wui.json">wave.wui.json</a>: sliders bound to state drive a chart, and a timer animates the phase.</em></p>
 
+Most lessons are one of four patterns, and [`examples/lessons`](examples/lessons)
+has one of each:
+
+| Pattern | Teaches | Example |
+| --- | --- | --- |
+| Explorer | what a parameter does to a result | [wave](examples/lessons/wave.wui.json): sliders drive a chart |
+| Simulation | what happens in a system with limits | [channel](examples/lessons/channel.wui.json): buttons send and receive |
+| Step-through | how an algorithm works, one step at a time | [sort](examples/lessons/sort.wui.json): bubble sort with Step, Play and Shuffle |
+| Quiz | whether it stuck | [quiz](examples/lessons/quiz.wui.json): pick, check, see why, keep score |
+
+<table>
+  <tr>
+    <td><img src="assets/sort.gif" alt="A bubble sort step-through: Step compares two neighbouring bars and swaps them, then Play runs the passes until the bars are sorted"></td>
+    <td><img src="assets/quiz.gif" alt="A Big-O quiz: a wrong pick shows the right answer and why, Next moves on, and a right pick raises the score"></td>
+  </tr>
+  <tr>
+    <td align="center"><em><a href="examples/lessons/sort.wui.json">sort.wui.json</a>: Step, then Play.</em></td>
+    <td align="center"><em><a href="examples/lessons/quiz.wui.json">quiz.wui.json</a>: check, see why, keep score.</em></td>
+  </tr>
+</table>
+
 ### Expressive motion
 
-Give a document `"motion": "expressive"` and the `Scene` uses the
-expressive springs from [weave-motion](https://github.com/maxmaster55/weave-motion):
-boxes bounce into their new places, numbers overshoot and settle, and
-`calm` does the opposite. On top of that, in every style:
+Every document moves with the expressive springs from
+[weave-motion](https://github.com/maxmaster55/weave-motion) by default:
+boxes bounce into their new places and numbers overshoot and settle.
+`"motion": "standard"` tightens the springs for busy screens and `"calm"`
+settles everything gently. On top of that, in every style:
 
 - a node whose content changes swells and flashes its edge, once per
   change (a steady stream, like a playing chart, doesn't flicker),
@@ -604,7 +630,11 @@ with `motion::TileMotion` (feature `motion`).
 [`tools/genui-mcp`](tools/genui-mcp) is an MCP server that opens these
 documents as native desktop windows, so an agent can show its progress and ask
 for approvals. It also opens [interactive lessons](#interactive-lessons):
-ask your agent to explain something and it can open a window you play with. The windows look and move like the rest of this page: the Rune
+ask your agent to explain something and it can open a window you play with.
+The server tells the agent when a question calls for a lesson rather than a
+status window, which pattern fits (explorer, simulation, step-through or
+quiz), gives it a worked example of each, and sends back hints when a lesson
+it wrote would not teach well. The windows look and move like the rest of this page: the Rune
 theme by default (or `pixel`, or your desktop's theme), and every card drawn by
 a pen as it appears.
 
@@ -626,6 +656,9 @@ NixOS):
 ```sh
 git clone https://github.com/maxmaster55/weaver_ui && cd weaver_ui && ./install.sh
 ```
+
+Later, `./update.sh` in the same folder pulls the latest version and
+rebuilds it, keeping your settings.
 
 `./install.sh --style pixel` (or `system`) picks another look; change it later in
 `~/.config/weaver-genui/style`. `./install.sh --uninstall` removes it. [`wasm/`](wasm) builds the same documents and motion for the

@@ -24,4 +24,4 @@ record dialog && gif dialog dialog dialog.gif
 record stream && gif stream stream stream.gif
 record gallery && for screen in music weather signin system; do gif gallery "$screen" "$screen.gif"; done
 record themes && for t in rune pixel; do rsvg-convert -z 2 "$frames/themes/$t.svg" -o "assets/$t.png" && echo "assets/$t.png"; done
-record lesson && gif lesson channel lesson.gif && gif lesson wave wave.gif
+record lesson && gif lesson channel lesson.gif && gif lesson wave wave.gif && gif lesson sort sort.gif && gif lesson quiz quiz.gif

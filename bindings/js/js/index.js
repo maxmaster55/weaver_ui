@@ -204,6 +204,11 @@ export class Document {
     return JSON.parse(this.raw.logicErrors());
   }
 
+  /** Advice on making a lesson teach well: controls bound to nothing, buttons without actions, ... */
+  hints() {
+    return JSON.parse(this.raw.hints());
+  }
+
   /** Whether the document has timers that need `tick`. */
   get hasTimers() {
     return this.raw.hasTimers;

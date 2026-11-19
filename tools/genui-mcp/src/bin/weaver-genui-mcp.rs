@@ -16,7 +16,9 @@ use weaver_genui::tiles::catalog_json;
 const PROTOCOL: &str = "2025-06-18";
 const SUPPORTED: [&str; 4] = ["2025-06-18", "2025-03-26", "2024-11-05", "2025-11-25"];
 
-const GUIDE: &str = r#"weaver-genui windows show a declarative UI document (agent-tile catalog) in a native window on the user's desktop. Use them to show what you are doing: the task, a steps list, progress, the files you touch, commands you run, and approvals you need. Keep one window per task and update it with patches as you work; do not reopen it for every change.
+const GUIDE: &str = r#"weaver-genui windows show a declarative UI document in a native window on the user's desktop. They have two uses; decide which before you open one:
+- SHOW your work (agent tiles, below): the task, a steps list, progress, the files you touch, commands you run, approvals you need. Keep one window per task and update it with patches as you work; do not reopen it for every change.
+- TEACH (a lesson, see "Lessons" at the end): when the user wants to understand something (explain, how does X work, what does X do, why, what happens if, A vs B, quiz me) and changing an input and watching the result would make it click. Open a lesson the user plays with: an explorer with sliders, a simulation with buttons, a step-through with Step/Play, or a quiz.
 
 Document: {"root": NODE, "motion"?: "standard"|"expressive"|"calm"} (version/revision/document_id are filled in for you; motion is intent: calm for dashboards that update often).
 NODE: {"id": "unique-id", "type": TYPE, "props": {...}, "children": [NODE...]?, "actions": [...]?, "emphasis": "low"|"normal"|"high"?}
@@ -57,7 +59,7 @@ Patch operations (genui_patch_window):
   {"op": "replace_node", "node_id": "x", "node": NODE}
 A patch applies all its operations or none. Motion is automatic: new nodes enter, removed nodes exit, values animate, layout changes move smoothly.
 
-Lessons: to TEACH something interactively (a simulation the user plays with, a step-through, a quiz), open a window whose document has "state": {...}. Such a document uses the desktop components instead of the tiles above (page, row, column, card, header, label, value, slider, stepper, toggle, choice, tabs, button, chart, progress, status, icon, toast, ...), formulas ("bind": {"title": "='Msg ' + n"}), update actions that change state on a press, and timers. The window runs it by itself; you only read events for commands. genui_catalog returns the full lesson guide under "lessons"; read it first. Lesson windows default to 720 px wide.
+Lessons: a document with "state": {...} is a lesson. It uses the desktop components instead of the tiles above (page, row, column, card, header, label, value, slider, stepper, toggle, choice, tabs, button, chart, progress, status, icon, toast, ...), formulas ("bind": {"title": "='Msg ' + n"}), update actions that change state on a press, and timers. The window runs it by itself; you only read events for commands. Before your first lesson call genui_catalog: "lesson_design" says which pattern fits the request and how to build it, "lesson_examples" has a complete document for each pattern, and "lessons" lists the components and formulas. Lesson windows default to 720 px wide; the reply to genui_open_window lists "hints" when a lesson would not teach well.
 
 Example document:
 {"root": {"id": "root", "type": "column", "props": {"gap": "medium"}, "children": [
@@ -79,13 +81,13 @@ fn tools() -> Value {
     json!([
         {
             "name": "genui_catalog",
-            "description": "How to write weaver-genui documents and patches, plus the full desktop component catalog (props, types, events). Read this before your first window.",
+            "description": "How to write weaver-genui documents and patches, the agent-tile catalog, and everything for interactive lessons: when to teach and which pattern fits (lesson_design), a complete example of each pattern (lesson_examples) and the lesson components and formulas (lessons). Read this before your first window, and before your first lesson.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "readOnlyHint": true },
         },
         {
             "name": "genui_open_window",
-            "description": format!("Open a native window on the user's desktop showing a UI document. Returns the window id. Use it to show the user what you are working on, then keep it current with genui_patch_window.\n\n{GUIDE}"),
+            "description": format!("Open a native window on the user's desktop showing a UI document. Returns the window id. Use it to show the user what you are working on (then keep it current with genui_patch_window), or to teach them something with an interactive lesson they play with.\n\n{GUIDE}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -164,6 +166,23 @@ fn tools() -> Value {
 }
 
 type ToolResult = Result<Value, String>;
+
+/// Advice on a lesson that validated but would not teach well.
+fn lesson_hints(text: &str) -> Option<Value> {
+    genui_mcp::check_document(text)
+        .ok()
+        .and_then(|doc| genui_mcp::teach::hints(&doc))
+}
+
+fn with_hints(mut reply: Value, hints: Option<Value>) -> Value {
+    if let Some(hints) = hints {
+        reply["hints"] = hints;
+        reply["note"] = json!(
+            "The lesson is open, but it may not teach well. Fix the hints with genui_set_document."
+        );
+    }
+    reply
+}
 
 fn str_arg<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
     args.get(name)
@@ -286,6 +305,7 @@ fn open_window(args: &Value) -> ToolResult {
     }
     // Validate before opening anything.
     let text = prepare_document(document, &id)?;
+    let hints = lesson_hints(&text);
     spawn_view(&id, title, args)?;
     match request(
         &id,
@@ -299,7 +319,10 @@ fn open_window(args: &Value) -> ToolResult {
             while Instant::now() < deadline {
                 match request(&id, &json!({ "op": "info" }), Duration::from_secs(1)) {
                     Ok(info) if info["ready"] == true => {
-                        return Ok(json!({ "window_id": id, "revision": reply["revision"] }))
+                        return Ok(with_hints(
+                            json!({ "window_id": id, "revision": reply["revision"] }),
+                            hints,
+                        ))
                     }
                     Ok(_) => std::thread::sleep(Duration::from_millis(50)),
                     Err(_) => break,
@@ -329,6 +352,8 @@ fn call(name: &str, args: &Value) -> ToolResult {
         "genui_catalog" => Ok(json!({
             "guide": GUIDE,
             "lessons": weaver_genui::Catalog::desktop().prompt(),
+            "lesson_design": genui_mcp::teach::DESIGN,
+            "lesson_examples": genui_mcp::teach::examples(),
             "catalog": serde_json::from_str::<Value>(&catalog_json()).unwrap_or(Value::Null),
         })),
         "genui_open_window" => open_window(args),
@@ -358,7 +383,10 @@ fn call(name: &str, args: &Value) -> ToolResult {
                 &json!({ "op": "load", "document": text }),
                 Duration::from_secs(5),
             )?;
-            Ok(json!({ "window_id": id, "revision": reply["revision"] }))
+            Ok(with_hints(
+                json!({ "window_id": id, "revision": reply["revision"] }),
+                lesson_hints(&text),
+            ))
         }
         "genui_get_events" => {
             let id = window_arg(args)?;
@@ -426,7 +454,7 @@ fn handle(msg: &Value) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": "weaver-genui", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Open native UI windows on the user's desktop to show what you are doing (genui_open_window), keep them current with genui_patch_window, and read the user's answers with genui_get_events. Call genui_catalog for the component reference.",
+                "instructions": "Open native UI windows on the user's desktop to show what you are doing (genui_open_window), keep them current with genui_patch_window, and read the user's answers with genui_get_events. When the user wants to understand something (explain, how does it work, what happens if, quiz me) and playing with it would help, open an interactive lesson instead: call genui_catalog and follow lesson_design. Call genui_catalog for the component reference.",
             }))
         }
         "ping" => Ok(json!({})),

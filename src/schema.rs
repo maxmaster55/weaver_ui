@@ -489,8 +489,8 @@ fn action_schema() -> Json {
 
 /// How to write interactive documents, for [`Catalog::prompt`].
 const INTERACTIVE_GUIDE: &str = "
-Interactive documents (lessons, simulations, quizzes): give the document \"state\": {name: value} \
-and \"motion\": \"expressive\". Bind any prop to a formula with a leading = : \
+Interactive documents (lessons, simulations, quizzes): give the document \"state\": {name: value}. \
+Bind any prop to a formula with a leading = : \
 \"bind\": {\"title\": \"='Count: ' + count\"}. Formulas use + - * / % ^, < <= > >= == !=, \
 && || !, c ? a : b, xs[i], 'text', [lists], pi, and functions abs min max clamp round floor \
 ceil sqrt pow sin cos tan exp ln lerp len range map filter count sum avg first last push pop \

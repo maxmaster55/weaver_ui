@@ -1,7 +1,7 @@
 //! Interactive lessons, recorded: a document with state, formulas and
 //! rules teaches how a bounded channel works (send until it is full, the
 //! sender suspends, receive to wake it), and a wave explorer whose sliders
-//! and timer drive a chart.
+//! and timer drive a chart, a bubble sort step-through and a quiz.
 //!
 //! cargo run --example lesson --features svg,motion -- /tmp/lesson
 
@@ -113,7 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(&out)?;
 
     // The bounded channel.
-    let size = (760.0, 400.0);
+    let size = (760.0, 330.0);
     let mut doc =
         Document::from_json_with(include_str!("lessons/channel.wui.json"), Catalog::desktop())?;
     let mut scene = Scene::new(SvgRenderer::new(size.0, size.1)).stagger(0.07);
@@ -121,7 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out: out.clone(),
         prefix: "channel".into(),
         frame: 0,
-        pointer: (380.0, 380.0),
+        pointer: (380.0, 310.0),
         ripple: None,
     };
     scene.show(&doc);
@@ -150,7 +150,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Document::from_json_with(include_str!("lessons/wave.wui.json"), Catalog::desktop())?;
     let mut scene = Scene::new(SvgRenderer::new(size.0, size.1)).stagger(0.07);
     let mut rec = Recorder {
-        out,
+        out: out.clone(),
         prefix: "wave".into(),
         frame: 0,
         pointer: (380.0, 440.0),
@@ -164,5 +164,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     rec.click(&mut scene, &mut doc, size, "amp", (0.3, 0.0), 0.75, 40)?;
     rec.click(&mut scene, &mut doc, size, "play", (0.5, 0.0), 0.5, 30)?;
     println!("wrote {} wave frames", rec.frame);
+
+    // A step-through: bubble sort, by hand and then on Play.
+    let size = (760.0, 540.0);
+    let mut doc =
+        Document::from_json_with(include_str!("lessons/sort.wui.json"), Catalog::desktop())?;
+    let mut scene = Scene::new(SvgRenderer::new(size.0, size.1)).stagger(0.07);
+    let mut rec = Recorder {
+        out: out.clone(),
+        prefix: "sort".into(),
+        frame: 0,
+        pointer: (380.0, 520.0),
+        ripple: None,
+    };
+    scene.show(&doc);
+    rec.frames(&mut scene, &mut doc, 50)?;
+    for _ in 0..3 {
+        rec.click(&mut scene, &mut doc, size, "step", (0.5, 0.0), 0.5, 22)?;
+    }
+    rec.click(&mut scene, &mut doc, size, "play", (0.5, 0.0), 0.5, 290)?;
+    println!("wrote {} sort frames", rec.frame);
+
+    // A quiz: a wrong answer, then a right one.
+    let size = (760.0, 330.0);
+    let mut doc =
+        Document::from_json_with(include_str!("lessons/quiz.wui.json"), Catalog::desktop())?;
+    let mut scene = Scene::new(SvgRenderer::new(size.0, size.1)).stagger(0.07);
+    let mut rec = Recorder {
+        out,
+        prefix: "quiz".into(),
+        frame: 0,
+        pointer: (380.0, 310.0),
+        ripple: None,
+    };
+    scene.show(&doc);
+    rec.frames(&mut scene, &mut doc, 50)?;
+    rec.click(&mut scene, &mut doc, size, "pick", (0.5, 0.0), 0.5, 16)?;
+    rec.click(&mut scene, &mut doc, size, "check", (0.5, 0.0), 0.5, 40)?;
+    rec.click(&mut scene, &mut doc, size, "next", (0.5, 0.0), 0.5, 24)?;
+    rec.click(&mut scene, &mut doc, size, "pick", (0.17, 0.0), 0.5, 16)?;
+    rec.click(&mut scene, &mut doc, size, "check", (0.5, 0.0), 0.5, 50)?;
+    println!("wrote {} quiz frames", rec.frame);
     Ok(())
 }

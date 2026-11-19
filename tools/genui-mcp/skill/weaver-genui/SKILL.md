@@ -70,8 +70,9 @@ filled in. `NODE = {"id", "type", "props", "children"?, "actions"?, "emphasis"?}
 
 - `emphasis`: `low` (secondary detail), `normal` (default) or `high` (what the
   user should look at now; the window highlights it).
-- `motion`: `standard` (default), `expressive` (celebratory, for a short
-  result window) or `calm` (for dashboards that update often). You choose
+- `motion`: `expressive` (default: lively springs that bounce into place),
+  `standard` (tighter, for busy windows) or `calm` (for dashboards that
+  update often). You choose
   intent, never durations; reduced-motion settings always win.
 
 - Ids are unique, made of letters, digits and `_ - . : /`.
@@ -204,6 +205,29 @@ event with `genui_get_events`.
 
 ## Interactive lessons (teach by letting the user play)
 
+Decide first whether the request is about **your work** (show it with
+tiles) or about **the user understanding something** (teach it). Teach when
+they say explain, how does X work, what does X do, why, what happens if,
+A vs B, help me learn or quiz me, or when they are puzzled by a behaviour,
+and when changing an input and watching the result would make it click. A
+definition or a one-line answer needs no window.
+
+Pick the pattern from the question:
+
+| They ask | Pattern | State | The user... |
+| --- | --- | --- | --- |
+| what does X do to Y? | explorer | the 1-3 inputs | drags sliders, a chart/value follows |
+| what happens when...? | simulation | the system + `playing` | presses actions (send, receive), sees what blocks |
+| how does this algorithm work? | step-through | data + position | presses Step or Play, sees each step explained |
+| quiz me / after explaining | quiz | questions, options, answers, why, i, pick, checked, score | picks, checks, reads why |
+| A vs B? | compare | `mode` | flips a choice; formulas branch on it |
+
+Use the user's own numbers and names, start in an interesting state, and
+after opening tell them what to try first. `genui_catalog` has the full
+`lesson_design` and a complete example of each pattern in
+`lesson_examples`; if `genui_open_window` answers with `hints`, fix them
+with `genui_set_document`.
+
 When the user wants to understand something (how a bounded channel blocks,
 what a parameter does to a curve, how an algorithm steps), open a **lesson**:
 a document with `"state"`. It runs in the window by itself: buttons change
@@ -226,14 +250,15 @@ don't patch it while the user plays. Read the full guide under `lessons` in
   "update", "if": "len(queue) < 1", "set": {"queue": "push(queue, n)", "n": "n + 1"},
   "else": {"note": "'full'"}}]}`. Formulas in `set` all read the old state.
 - `"timers": [{"every": 100, "if": "playing", "set": {"t": "t + 1"}}]`.
-- Add `"motion": "expressive"` for bouncy, lively motion.
+- Motion is expressive (bouncy, lively) by default.
 
 A typo in a state name or formula is a tool error that names it. Lesson
 windows open 720 px wide. Keep a lesson to one idea and give the reader a
 one-line `label` that reacts to what they did (`"bind": {"content": "=note"}`).
-Two full examples are installed in
-`~/.local/share/weaver-genui/examples/lessons/` (`channel.wui.json`, a bounded
-channel, and `wave.wui.json`, sliders and a timer driving a chart).
+Four full examples are installed in
+`~/.local/share/weaver-genui/examples/lessons/`: `wave.wui.json` (explorer),
+`channel.wui.json` (simulation), `sort.wui.json` (step-through) and
+`quiz.wui.json` (quiz).
 
 ## Events
 

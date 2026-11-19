@@ -1,0 +1,62 @@
+{
+  "version": "1.0",
+  "document_id": "lesson-sort",
+  "revision": 1,
+  "state": {
+    "arr": [5, 1, 4, 2, 8, 3],
+    "j": 0, "pass": 0, "swaps": 0, "playing": false,
+    "note": "Bubble sort compares neighbours and swaps them when they are out of order."
+  },
+  "timers": [ { "every": 700, "if": "playing && pass < len(arr) - 1", "set": {
+    "arr": "arr[j] > arr[j + 1] ? map(range(len(arr)), k => k == j ? arr[j + 1] : (k == j + 1 ? arr[j] : arr[k])) : arr",
+    "j": "j + 1 < len(arr) - 1 - pass ? j + 1 : 0",
+    "pass": "j + 1 < len(arr) - 1 - pass ? pass : pass + 1",
+    "swaps": "arr[j] > arr[j + 1] ? swaps + 1 : swaps",
+    "playing": "!(j + 1 >= len(arr) - 1 - pass && pass + 1 >= len(arr) - 1)",
+    "note": "arr[j] > arr[j + 1] ? arr[j] + ' > ' + arr[j + 1] + ', so they swap.' : arr[j] + ' ≤ ' + arr[j + 1] + ', so they stay.'"
+  } } ],
+  "root": {
+    "id": "page", "type": "page", "props": { "gap": 14 },
+    "children": [
+      { "id": "title", "type": "header",
+        "props": { "title": "How bubble sort works", "subtitle": "Step through it, or press Play", "icon": "arrow-up-down" },
+        "bind": { "status_label": "=pass >= len(arr) - 1 ? 'sorted' : 'pass ' + (pass + 1)",
+                  "tone": "=pass >= len(arr) - 1 ? 'good' : 'neutral'" } },
+      { "id": "bars", "type": "chart", "props": { "chart": "bar", "title": "The list", "min": 0, "max": 9, "height": 220 },
+        "bind": { "series": "=arr",
+                  "labels": "=map(range(len(arr)), k => pass < len(arr) - 1 && (k == j || k == j + 1) ? '▲' : '')",
+                  "title": "=pass >= len(arr) - 1 ? 'Sorted: ' + join(arr, ' ') : 'Next: compare ' + arr[j] + ' and ' + arr[j + 1]" } },
+      { "id": "stats", "type": "row", "props": { "gap": 12 },
+        "children": [
+          { "id": "pass", "type": "value", "props": { "label": "Pass", "icon": "repeat" },
+            "bind": { "value": "=min(pass + 1, len(arr) - 1)" } },
+          { "id": "swaps", "type": "value", "props": { "label": "Swaps", "icon": "arrow-left-right" },
+            "bind": { "value": "=swaps" } }
+        ] },
+      { "id": "note", "type": "label", "props": { "content": "" },
+        "bind": { "content": "=pass >= len(arr) - 1 ? 'Sorted after ' + swaps + ' swaps. Each pass carries the biggest value left to the end.' : note" } },
+      { "id": "controls", "type": "row", "props": { "gap": 10 },
+        "children": [
+          { "id": "step", "type": "button", "props": { "label": "Step", "icon": "step-forward", "variant": "primary", "grow": 1 },
+            "actions": [{ "on": "press", "action": { "kind": "update",
+              "if": "pass < len(arr) - 1",
+              "set": {
+                "arr": "arr[j] > arr[j + 1] ? map(range(len(arr)), k => k == j ? arr[j + 1] : (k == j + 1 ? arr[j] : arr[k])) : arr",
+                "j": "j + 1 < len(arr) - 1 - pass ? j + 1 : 0",
+                "pass": "j + 1 < len(arr) - 1 - pass ? pass : pass + 1",
+                "swaps": "arr[j] > arr[j + 1] ? swaps + 1 : swaps",
+                "note": "arr[j] > arr[j + 1] ? arr[j] + ' > ' + arr[j + 1] + ', so they swap.' : arr[j] + ' ≤ ' + arr[j + 1] + ', so they stay.'"
+              },
+              "else": { "note": "'Sorted after ' + swaps + ' swaps. Each pass carries the biggest value left to the end.'" } } }] },
+          { "id": "play", "type": "button", "props": { "label": "Play", "icon": "play", "grow": 1 },
+            "bind": { "label": "=playing ? 'Pause' : 'Play'", "icon": "=playing ? 'pause' : 'play'" },
+            "actions": [{ "on": "press", "action": { "kind": "update", "if": "pass < len(arr) - 1", "set": { "playing": "!playing" } } }] },
+          { "id": "shuffle", "type": "button", "props": { "label": "Shuffle", "icon": "shuffle", "grow": 1 },
+            "actions": [{ "on": "press", "action": { "kind": "update", "set": {
+              "arr": "[arr[3], arr[5], arr[0], arr[4], arr[1], arr[2]]",
+              "j": "0", "pass": "0", "swaps": "0", "playing": "false",
+              "note": "'New order. Bubble sort compares neighbours and swaps them when they are out of order.'" } } }] }
+        ] }
+    ]
+  }
+}
