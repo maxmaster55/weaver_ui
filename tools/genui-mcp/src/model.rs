@@ -33,6 +33,9 @@ pub struct Model {
     pub close_requested: bool,
     /// Wakes the UI thread after a change.
     pub repaint: Option<eframe::egui::Context>,
+    /// The document is an interactive lesson (it has state), drawn by
+    /// weaver-genui's own animated renderer instead of as tiles.
+    pub lesson: bool,
 }
 
 pub type Shared = Arc<(Mutex<Model>, Condvar)>;
@@ -51,6 +54,7 @@ impl Model {
             closed: false,
             close_requested: false,
             repaint: None,
+            lesson: false,
         }
     }
 
@@ -58,10 +62,10 @@ impl Model {
         self.start.elapsed().as_secs_f64()
     }
 
-    fn changed(&mut self) {
+    pub fn changed(&mut self) {
         let now = self.now();
         self.shown = self.doc.as_ref().map(|d| self.watch.fill(d));
-        if let Some(doc) = &self.shown {
+        if let Some(doc) = self.shown.as_ref().filter(|_| !self.lesson) {
             self.motion.update(doc, now);
         }
         if let Some(ctx) = &self.repaint {
@@ -92,6 +96,7 @@ impl Model {
     /// new document animates from the old one.
     pub fn load(&mut self, text: &str) -> Result<i64, String> {
         let mut doc = check_document(text)?;
+        self.lesson = crate::is_lesson(text);
         // Keep revisions increasing across loads so patches stay ordered.
         if let Some(old) = &self.doc {
             if doc.revision <= old.revision {
@@ -190,6 +195,24 @@ impl Model {
             .is_some_and(|n| doc.kind_of(n) == weaver_genui::Kind::Toggle);
         if is_toggle && doc.set_local_property(node_id, "on", (!on).into()).is_ok() {
             self.changed();
+        }
+    }
+
+    /// Queues what a press in a lesson window asks of the agent: a
+    /// registered command (`invoke_registered_command`), with its args.
+    pub fn lesson_activation(&mut self, node_id: &str, activation: Activation) -> bool {
+        match activation {
+            Activation::Command { command_id, args } => {
+                self.push_event(json!({
+                    "kind": "command",
+                    "node_id": node_id,
+                    "command_id": command_id,
+                    "args": args.as_ref().map(to_value),
+                    "state": self.doc.as_ref().map(|d| to_value(&d.state)),
+                }));
+                true
+            }
+            _ => false,
         }
     }
 

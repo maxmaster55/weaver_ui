@@ -146,6 +146,8 @@ fn actions(node: &Node, kind: Kind) -> Result<()> {
                     ));
                 }
             }
+            // Checked against the document's state in `logic::validate`.
+            "update" => {}
             "open_dialog" | "close_dialog" => {
                 let target = action.get("target");
                 let ok = match target {

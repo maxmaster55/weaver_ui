@@ -57,6 +57,8 @@ Patch operations (genui_patch_window):
   {"op": "replace_node", "node_id": "x", "node": NODE}
 A patch applies all its operations or none. Motion is automatic: new nodes enter, removed nodes exit, values animate, layout changes move smoothly.
 
+Lessons: to TEACH something interactively (a simulation the user plays with, a step-through, a quiz), open a window whose document has "state": {...}. Such a document uses the desktop components instead of the tiles above (page, row, column, card, header, label, value, slider, stepper, toggle, choice, tabs, button, chart, progress, status, icon, toast, ...), formulas ("bind": {"title": "='Msg ' + n"}), update actions that change state on a press, and timers. The window runs it by itself; you only read events for commands. genui_catalog returns the full lesson guide under "lessons"; read it first. Lesson windows default to 720 px wide.
+
 Example document:
 {"root": {"id": "root", "type": "column", "props": {"gap": "medium"}, "children": [
   {"id": "title", "type": "heading", "props": {"text": "Fix the login bug"}},
@@ -214,8 +216,20 @@ fn spawn_view(id: &str, title: &str, args: &Value) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(log)
         .process_group(0);
-    if let Some(w) = args.get("width").and_then(Value::as_f64) {
-        cmd.args(["--width", &w.clamp(200.0, 2400.0).to_string()]);
+    let lesson = match args.get("document") {
+        Some(Value::String(text)) => genui_mcp::is_lesson(text),
+        Some(doc) => genui_mcp::is_lesson(&doc.to_string()),
+        None => false,
+    };
+    match args.get("width").and_then(Value::as_f64) {
+        Some(w) => {
+            cmd.args(["--width", &w.clamp(200.0, 2400.0).to_string()]);
+        }
+        // Lessons lay out side by side; give them room.
+        None if lesson => {
+            cmd.args(["--width", "720"]);
+        }
+        None => {}
     }
     if let Some(h) = args.get("height").and_then(Value::as_f64) {
         cmd.args(["--height", &h.clamp(120.0, 1600.0).to_string()]);
@@ -314,6 +328,7 @@ fn call(name: &str, args: &Value) -> ToolResult {
     match name {
         "genui_catalog" => Ok(json!({
             "guide": GUIDE,
+            "lessons": weaver_genui::Catalog::desktop().prompt(),
             "catalog": serde_json::from_str::<Value>(&catalog_json()).unwrap_or(Value::Null),
         })),
         "genui_open_window" => open_window(args),

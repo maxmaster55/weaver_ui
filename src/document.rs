@@ -4,7 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::json::{parse_json, write_json};
-use crate::{Catalog, Emphasis, Error, Json, Kind, Node, Patch, Result};
+use crate::logic::Timer;
+use crate::{Catalog, Emphasis, Error, Json, Kind, Node, Op, Patch, Result};
 
 /// How deep the *reader* will nest before it gives up.
 ///
@@ -41,6 +42,14 @@ pub struct Document {
     pub root: Node,
     /// The motion character the document asks for (`"motion"`).
     pub motion: Motion,
+    /// Named values that formulas read and rules change (`"state"`), a
+    /// JSON object. See [`logic`](crate::logic).
+    pub state: Json,
+    /// Rules that run on a clock (`"timers"`), driven by
+    /// [`tick`](Self::tick).
+    pub timers: Vec<Timer>,
+    /// Time banked toward each timer's next run, in milliseconds.
+    pub(crate) clocks: Vec<f64>,
     catalog: Arc<Catalog>,
 }
 
@@ -88,6 +97,9 @@ impl Document {
             revision: 1,
             root,
             motion: Motion::Standard,
+            state: Json::object(),
+            timers: Vec::new(),
+            clocks: Vec::new(),
             catalog: Catalog::shared_standard(),
         }
     }
@@ -143,6 +155,15 @@ impl Document {
         if self.motion != Motion::Standard {
             fields.push(("motion".into(), Json::Str(self.motion.as_str().into())));
         }
+        if !self.state.as_obj().is_some_and(<[_]>::is_empty) {
+            fields.push(("state".into(), self.state.clone()));
+        }
+        if !self.timers.is_empty() {
+            fields.push((
+                "timers".into(),
+                Json::Arr(self.timers.iter().map(Timer::to_json).collect()),
+            ));
+        }
         fields.push(("root".into(), self.root.to_json()));
         let value = Json::Obj(fields);
         let mut out = String::new();
@@ -158,7 +179,8 @@ impl Document {
     pub fn validate(&self) -> Result<()> {
         let mut ids: Vec<&str> = Vec::new();
         let mut count = 0usize;
-        crate::validate::node(&self.catalog, &self.root, 1, &mut ids, &mut count)
+        crate::validate::node(&self.catalog, &self.root, 1, &mut ids, &mut count)?;
+        crate::logic::validate(self)
     }
 
     /// The node with this id.
@@ -207,7 +229,12 @@ impl Document {
         }
         let mut next = self.clone();
         for op in &patch.operations {
-            op.apply_to(&mut next.root)?;
+            match op {
+                Op::SetState { name, value } => {
+                    next.state.insert(name.as_str(), value.clone());
+                }
+                _ => op.apply_to(&mut next.root)?,
+            }
         }
         next.validate()?;
         next.revision = self.revision + 1;
@@ -235,6 +262,7 @@ impl PartialEq for Document {
             && self.revision == other.revision
             && self.root == other.root
             && self.motion == other.motion
+            && self.state == other.state
     }
 }
 
@@ -244,6 +272,7 @@ impl fmt::Debug for Document {
             .field("version", &self.version)
             .field("document_id", &self.document_id)
             .field("revision", &self.revision)
+            .field("state", &self.state)
             .field("root", &self.root)
             .finish_non_exhaustive()
     }
@@ -287,6 +316,16 @@ pub fn parse_document(json: &str) -> Result<Document> {
             Error::Json("\"motion\" must be \"standard\", \"expressive\" or \"calm\"".into())
         })?,
     };
+    let state = match value.get("state") {
+        None | Some(Json::Null) => Json::object(),
+        Some(Json::Obj(fields)) => Json::Obj(fields.clone()),
+        Some(_) => return Err(Error::Json("\"state\" must be an object".into())),
+    };
+    let timers = match value.get("timers") {
+        None | Some(Json::Null) => Vec::new(),
+        Some(Json::Arr(items)) => items.iter().map(Timer::from_json).collect::<Result<_>>()?,
+        Some(_) => return Err(Error::Json("\"timers\" must be an array".into())),
+    };
     let root = value.get("root").ok_or(Error::Missing("root"))?;
     let root = parse_node(root, 1)?;
     Ok(Document {
@@ -295,6 +334,9 @@ pub fn parse_document(json: &str) -> Result<Document> {
         revision,
         root,
         motion,
+        state,
+        timers,
+        clocks: Vec::new(),
         catalog: Catalog::shared_standard(),
     })
 }

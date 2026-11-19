@@ -1,0 +1,80 @@
+{
+  "version": "1.0",
+  "document_id": "lesson-channel",
+  "revision": 1,
+  "motion": "expressive",
+  "state": {
+    "capacity": 1,
+    "queue": [],
+    "next": 1,
+    "waiting": 0,
+    "received": 0,
+    "note": "The channel has space for one message."
+  },
+  "root": {
+    "id": "page", "type": "page", "props": { "gap": 14 },
+    "children": [
+      { "id": "title", "type": "header",
+        "props": { "title": "What does channel(1) mean?", "subtitle": "A bounded async channel, tokio::sync::mpsc", "icon": "arrow-right-left" },
+        "bind": { "title": "='What does channel(' + capacity + ') mean?'" } },
+      { "id": "pipe", "type": "row", "props": { "gap": 10, "align": "center" },
+        "children": [
+          { "id": "tx", "type": "card", "props": { "title": "tx", "grow": 1 },
+            "bind": { "emphasis": "=waiting > 0 ? 'high' : 'normal'" },
+            "children": [
+              { "id": "tx-state", "type": "status", "props": { "label": "ready", "tone": "good" },
+                "bind": { "label": "=waiting > 0 ? 'suspended: Msg ' + waiting : 'ready'",
+                          "tone": "=waiting > 0 ? 'warn' : 'good'" } }
+            ] },
+          { "id": "arrow-in", "type": "icon", "props": { "name": "arrow-right", "size": 22 },
+            "bind": { "color": "=waiting > 0 ? 'warn' : 'muted'" } },
+          { "id": "buffer", "type": "card", "props": { "title": "Empty", "grow": 1 },
+            "bind": { "title": "=len(queue) == 0 ? 'Empty' : join(map(queue, m => 'Msg ' + m), ' · ')",
+                      "emphasis": "=len(queue) >= capacity ? 'high' : 'low'" },
+            "children": [
+              { "id": "fill", "type": "progress", "props": { "label": "Capacity", "min": 0 },
+                "bind": { "value": "=len(queue)", "max": "=capacity", "unit": "=' / ' + capacity" } }
+            ] },
+          { "id": "arrow-out", "type": "icon", "props": { "name": "arrow-right", "size": 22 } },
+          { "id": "rx", "type": "card", "props": { "title": "rx", "grow": 1 },
+            "children": [
+              { "id": "received", "type": "value", "props": { "label": "Received", "icon": "inbox" },
+                "bind": { "value": "=received" } }
+            ] }
+        ] },
+      { "id": "controls", "type": "row", "props": { "gap": 10 },
+        "children": [
+          { "id": "send", "type": "button", "props": { "label": "Send message", "icon": "send", "variant": "primary", "grow": 1 },
+            "actions": [{ "on": "press", "action": { "kind": "update",
+              "if": "waiting == 0",
+              "set": {
+                "queue": "len(queue) < capacity ? push(queue, next) : queue",
+                "waiting": "len(queue) < capacity ? 0 : next",
+                "next": "next + 1",
+                "note": "len(queue) < capacity ? 'Msg ' + next + ' is in the buffer.' : 'The buffer is full, so send().await suspends the sender until space frees up.'"
+              },
+              "else": { "note": "'The sender is still suspended. Receive to make room.'" } } }] },
+          { "id": "recv", "type": "button", "props": { "label": "Receive message", "icon": "download", "grow": 1 },
+            "actions": [{ "on": "press", "action": { "kind": "update",
+              "if": "len(queue) > 0",
+              "set": {
+                "queue": "waiting > 0 ? push(shift(queue), waiting) : shift(queue)",
+                "received": "received + 1",
+                "waiting": "0",
+                "note": "'rx got Msg ' + first(queue) + (waiting > 0 ? '. Space freed, so Msg ' + waiting + ' went in and the sender woke up.' : '.')"
+              },
+              "else": { "note": "'Nothing to receive: recv().await would wait here.'" } } }] }
+        ] },
+      { "id": "note", "type": "label", "props": { "content": "" }, "bind": { "content": "=note" } },
+      { "id": "settings", "type": "row", "props": { "gap": 10, "align": "center" },
+        "children": [
+          { "id": "cap", "type": "stepper", "props": { "label": "Capacity", "min": 1, "max": 3, "grow": 1 },
+            "bind": { "value": "=capacity" } },
+          { "id": "reset", "type": "button", "props": { "label": "Reset", "icon": "rotate-ccw", "variant": "secondary" },
+            "actions": [{ "on": "press", "action": { "kind": "update",
+              "set": { "queue": [], "next": 1, "waiting": 0, "received": 0,
+                       "note": "'The channel has space for ' + capacity + (capacity == 1 ? ' message.' : ' messages.')" } } }] }
+        ] }
+    ]
+  }
+}

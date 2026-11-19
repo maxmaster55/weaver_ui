@@ -76,6 +76,17 @@ floating window grow later, so content that outgrows the window scrolls with
 the mouse wheel. Drag any empty spot to move a window. Confirm prompts are
 drawn in the theme.
 
+## Lessons
+
+A document with `"state"` is an interactive lesson: it uses the desktop
+components (sliders, steppers, charts, cards, ...), formulas and `update`
+actions from weaver-genui's [logic](../../README.md#interactive-lessons),
+and the window runs it by itself: clicks press, sliders drag, Tab and the
+arrows work, and timers tick. It is drawn by the library's own animated
+renderer (the same frames as the README GIFs) and rasterised with resvg.
+
+<p align="center"><img src="assets/lesson-window.gif" width="560" alt="A lesson window teaching bounded channels: Send fills the buffer, a second Send suspends the sender, Receive frees it, then the capacity goes up to 2"></p>
+
 ## Interaction
 
 Buttons, approvals and toggles deliver the events named in their `actions`.

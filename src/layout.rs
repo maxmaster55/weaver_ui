@@ -49,6 +49,10 @@ impl Document {
     /// Dialogs are laid out on their own, centred over the page, whether
     /// they are open or not (so they can animate out where they were).
     pub fn layout(&self, width: f64, height: f64) -> DocumentLayout {
+        // Formulas first: hidden nodes take no space.
+        if self.has_formulas() {
+            return self.resolved().layout(width, height);
+        }
         let mut tree = LayoutTree::new();
         let mut ids = Vec::new();
         let root = build(self, &self.root, &mut tree, &mut ids, None);
@@ -179,6 +183,26 @@ fn layout_dialog(doc: &Document, dialog: &Node, width: f64, height: f64) -> Docu
         .collect()
 }
 
+/// Layout props: changing only these moves a node but does not change what
+/// it shows.
+const LAYOUT_PROPS: [&str; 9] = [
+    "width", "height", "grow", "gap", "padding", "align", "justify", "columns", "span",
+];
+
+/// Whether `before` and `after` differ only in layout props.
+pub(crate) fn is_layout_only(before: &Node, after: &Node) -> bool {
+    let shown = |n: &Node| -> Vec<(String, Json)> {
+        n.props
+            .as_obj()
+            .unwrap_or(&[])
+            .iter()
+            .filter(|(k, _)| !LAYOUT_PROPS.contains(&k.as_str()))
+            .cloned()
+            .collect()
+    };
+    before.emphasis == after.emphasis && shown(before) == shown(after)
+}
+
 fn contains(r: &Rect, x: f64, y: f64) -> bool {
     x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height
 }
@@ -230,6 +254,12 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
         Kind::Page => Style::column().padding(24.0).gap(16.0),
         Kind::Column => Style::column().gap(12.0),
         Kind::Row => Style::row().gap(12.0),
+        Kind::Panel if !str_prop(node, "title").is_empty() => Style::column()
+            .padding(Insets {
+                top: 42.0,
+                ..Insets::all(16.0)
+            })
+            .gap(10.0),
         Kind::Panel => Style::column().padding(16.0).gap(10.0),
         Kind::Dialog => Style::column()
             .padding(Insets {
@@ -299,8 +329,11 @@ pub fn default_style(node: &Node, kind: Kind) -> Style {
 
 fn style_for(node: &Node, kind: Kind, parent: Option<Kind>) -> Style {
     let mut style = default_style(node, kind);
-    // Row children share the row equally unless they say otherwise.
-    if matches!(parent, Some(Kind::Row)) && node.get("width").is_none() {
+    // Row children share the row equally unless they say otherwise. An
+    // icon keeps its size and sits centred, like an arrow between boxes.
+    if matches!(parent, Some(Kind::Row)) && kind == Kind::Icon {
+        style = style.align_self(Align::Center);
+    } else if matches!(parent, Some(Kind::Row)) && node.get("width").is_none() {
         style = style.grow(1.0).width(0.0);
     }
     if let Some(columns) = node.num_prop("columns") {

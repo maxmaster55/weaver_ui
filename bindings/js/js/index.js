@@ -183,6 +183,37 @@ export class Document {
     return JSON.parse(this.raw.focusOrder());
   }
 
+  /** The document's state, a plain object (see "Interactive documents"). */
+  get state() {
+    return JSON.parse(this.raw.stateJson());
+  }
+
+  /** Set one state value, as one undoable step. */
+  setState(name, value) {
+    this.raw.setState(name, JSON.stringify(value));
+    return this;
+  }
+
+  /** Evaluate a formula against the state, e.g. `doc.eval("count * 2")`. */
+  eval(formula) {
+    return JSON.parse(this.raw.eval(formula));
+  }
+
+  /** Formulas that fail right now, as `"node.prop: message"` strings. */
+  logicErrors() {
+    return JSON.parse(this.raw.logicErrors());
+  }
+
+  /** Whether the document has timers that need `tick`. */
+  get hasTimers() {
+    return this.raw.hasTimers;
+  }
+
+  /** Run the timers for `dtMs` milliseconds. Returns whether the state changed. */
+  tick(dtMs) {
+    return this.raw.tick(dtMs);
+  }
+
   /** `{ [id]: { x, y, width, height } }` for a `width × height` area. */
   layout(width, height) {
     return JSON.parse(this.raw.layout(width, height));
@@ -284,11 +315,17 @@ export function mount(element, doc, options = {}) {
   let last = 0;
 
   const draw = (time) => {
-    const dt = last ? Math.min((time - last) / 1000, 0.05) : 1 / 60;
+    const elapsed = last ? time - last : 1000 / 60;
+    const dt = Math.min(elapsed / 1000, 0.05);
     last = time;
+    // Timers run on the frame clock, and keep the frames coming.
+    if (current.hasTimers && current.tick(elapsed)) {
+      options.onChange?.(current);
+      scene.show(current, options.signals);
+    }
     const moving = scene.advance(dt);
     element.innerHTML = scene.svg();
-    frame = moving ? requestAnimationFrame(draw) : 0;
+    frame = moving || current.hasTimers ? requestAnimationFrame(draw) : 0;
   };
   const update = (next = current) => {
     current = next;
@@ -299,12 +336,34 @@ export function mount(element, doc, options = {}) {
       frame = requestAnimationFrame(draw);
     }
   };
-  const onClick = (event) => {
+  const point = (event) => {
     const svg = element.querySelector(":scope > svg");
-    if (!svg) return;
+    if (!svg) return null;
     const box = svg.getBoundingClientRect();
-    const x = ((event.clientX - box.left) / box.width) * width;
-    const y = ((event.clientY - box.top) / box.height) * height;
+    return {
+      x: ((event.clientX - box.left) / box.width) * width,
+      y: ((event.clientY - box.top) / box.height) * height,
+    };
+  };
+  // Dragging a slider keeps pressing along its track.
+  let dragY = null;
+  const onPointerDown = (event) => {
+    const at = point(event);
+    const hit = at && current.focusableAt(at, { width, height });
+    dragY = hit && current.node(hit)?.type === "slider" ? at.y : null;
+  };
+  const onPointerMove = (event) => {
+    if (dragY === null || !(event.buttons & 1)) return;
+    const at = point(event);
+    if (at) handle(current.press({ x: at.x, y: dragY }, { width, height }));
+  };
+  const onPointerUp = () => {
+    dragY = null;
+  };
+  const onClick = (event) => {
+    const at = point(event);
+    if (!at) return;
+    const { x, y } = at;
     // A click into a text input focuses it for typing; elsewhere pointer
     // users don't need a focus ring.
     const hit = current.focusableAt({ x, y }, { width, height });
@@ -357,6 +416,9 @@ export function mount(element, doc, options = {}) {
 
   if (!element.hasAttribute("tabindex")) element.tabIndex = 0;
   element.addEventListener("click", onClick);
+  element.addEventListener("pointerdown", onPointerDown);
+  element.addEventListener("pointermove", onPointerMove);
+  element.addEventListener("pointerup", onPointerUp);
   element.addEventListener("keydown", onKey);
   element.addEventListener("focus", onFocusIn);
   element.addEventListener("blur", onFocusOut);
@@ -366,6 +428,9 @@ export function mount(element, doc, options = {}) {
     destroy() {
       cancelAnimationFrame(frame);
       element.removeEventListener("click", onClick);
+      element.removeEventListener("pointerdown", onPointerDown);
+      element.removeEventListener("pointermove", onPointerMove);
+      element.removeEventListener("pointerup", onPointerUp);
       element.removeEventListener("keydown", onKey);
       element.removeEventListener("focus", onFocusIn);
       element.removeEventListener("blur", onFocusOut);

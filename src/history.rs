@@ -28,7 +28,10 @@
 
 use std::collections::VecDeque;
 
-use crate::{Document, Node, Patch, Result};
+use crate::{Document, Json, Node, Patch, Result};
+
+/// A tree and the document state that go with one undo step.
+type Snapshot = (Node, Json);
 
 /// How many steps a [`History`] keeps unless told otherwise.
 pub const DEFAULT_HISTORY_LIMIT: usize = 100;
@@ -38,9 +41,9 @@ pub const DEFAULT_HISTORY_LIMIT: usize = 100;
 #[derive(Clone, Debug)]
 pub struct History {
     /// Trees before each edit, oldest first.
-    undo: VecDeque<Node>,
+    undo: VecDeque<Snapshot>,
     /// Trees undone, most recent last.
-    redo: Vec<Node>,
+    redo: Vec<Snapshot>,
     limit: usize,
     /// The group of the last recorded edit, while further edits of that
     /// group should join it.
@@ -94,9 +97,9 @@ impl History {
         group: Option<&str>,
         change: impl FnOnce(&mut Document) -> R,
     ) -> R {
-        let before = doc.root.clone();
+        let before = (doc.root.clone(), doc.state.clone());
         let out = change(doc);
-        if doc.root != before {
+        if (&doc.root, &doc.state) != (&before.0, &before.1) {
             self.redo.clear();
             let joins = group.is_some() && self.open_group.as_deref() == group;
             if !joins {
@@ -178,10 +181,13 @@ impl History {
 
 /// Bring `doc` back to the tree `root` with one patch. Returns the patch and
 /// the tree it replaced.
-fn restore(doc: &mut Document, root: &Node, name: &str) -> Result<(Patch, Node)> {
-    let current = doc.root.clone();
+fn restore(doc: &mut Document, snapshot: &Snapshot, name: &str) -> Result<(Patch, Snapshot)> {
+    let current = (doc.root.clone(), doc.state.clone());
     let mut patch = doc.patch(format!("{name}-{}", doc.revision));
-    patch.operations = crate::diff::diff_nodes(&doc.root, root);
+    patch.operations = crate::diff::diff_nodes(&doc.root, &snapshot.0);
+    patch
+        .operations
+        .extend(crate::diff::diff_state(&doc.state, &snapshot.1));
     doc.apply(&patch)?;
     Ok((patch, current))
 }

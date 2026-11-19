@@ -52,6 +52,8 @@ pub enum Action {
     OpenDialog(String),
     /// Close the dialog this node is in.
     CloseDialog,
+    /// Change the document's state (see [`logic`](crate::logic)).
+    Update(crate::Rule),
 }
 
 impl Action {
@@ -104,6 +106,7 @@ impl Action {
                 .with("kind", "open_dialog")
                 .with("target", target),
             Action::CloseDialog => Json::object().with("kind", "close_dialog"),
+            Action::Update(rule) => rule.write(Json::object().with("kind", "update")),
         }
     }
 }
@@ -195,10 +198,14 @@ impl Document {
         property: &str,
         mut value: Json,
     ) -> Result<(), Error> {
-        let node = self
+        let source = self
             .node(node_id)
-            .cloned()
             .ok_or_else(|| Error::BadPatch("interactive node disappeared".into()))?;
+        // A control bound to a state name ("=volume") writes the state.
+        let model = self.model_of(source, property);
+        let node = self
+            .resolved_node(node_id)
+            .ok_or_else(|| Error::BadPatch(format!("{node_id:?} is hidden")))?;
         let kind = self.kind_of(&node);
         let valid = !node.is_bound(property)
             && !(kind == Kind::Toggle && (node.is_bound("value") || node.is_bound("on")))
@@ -224,9 +231,11 @@ impl Document {
         if let Json::Num(number) = &mut value {
             *number = clamp_number(kind, &node, *number);
         }
-        let patch = self
-            .patch(format!("local-{}", self.revision))
-            .set(node_id, property, value);
+        let patch = self.patch(format!("local-{}", self.revision));
+        let patch = match model {
+            Some(name) => patch.set_state(name, value),
+            None => patch.set(node_id, property, value),
+        };
         self.apply(patch)
     }
 
@@ -264,8 +273,7 @@ impl Document {
         // A press anywhere else disarms a button waiting for confirmation.
         self.disarm(Some(node_id))?;
         let node = self
-            .node(node_id)
-            .cloned()
+            .resolved_node(node_id)
             .ok_or_else(|| Error::BadPatch("interactive node disappeared".into()))?;
         if self.kind_of(&node) == Kind::Input && !submit {
             return Ok(Activation::None);
@@ -330,6 +338,14 @@ impl Document {
                         .set_local_property(node_id, property, value)
                         .map(|_| Activation::Changed);
                 }
+                "update" => {
+                    let rule = crate::Rule::from_json(action)?;
+                    return Ok(if self.run_rule(&rule)? {
+                        Activation::Changed
+                    } else {
+                        Activation::None
+                    });
+                }
                 "open_dialog" | "close_dialog" => {
                     let open = action.get("kind").and_then(Json::as_str) == Some("open_dialog");
                     let target = match action.get("target").and_then(Json::as_str) {
@@ -348,8 +364,7 @@ impl Document {
         }
 
         let node = self
-            .node(node_id)
-            .cloned()
+            .resolved_node(node_id)
             .ok_or_else(|| Error::BadPatch("interactive node disappeared".into()))?;
         let kind = self.kind_of(&node);
         match kind {
@@ -447,13 +462,20 @@ impl Document {
                 if node.is_bound("value") {
                     return Ok(Activation::None);
                 }
-                let width = region.width.clamp(60, 260);
-                let left = region.x + (region.width - width) / 2;
-                let fraction = ((x - left) as f64 / width as f64).clamp(0.0, 1.0);
+                // The track spans the whole node, as the renderer draws it.
+                let fraction = ((x - region.x) as f64 / region.width.max(1) as f64).clamp(0.0, 1.0);
+                let min = node.num_prop("min").unwrap_or(0.0);
+                let max = node.num_prop("max").unwrap_or(1.0);
+                let mut value = min + fraction * (max - min);
+                if let Some(step) = node.num_prop("step").filter(|s| *s > 0.0) {
+                    value = min + ((value - min) / step).round() * step;
+                    // Keep 0.1 steps from printing as 0.30000000000000004.
+                    value = (value * 1e9).round() / 1e9;
+                }
                 self.set_local_property(
                     node_id,
                     "value",
-                    Json::Num(clamp_number(kind, &node, fraction)),
+                    Json::Num(clamp_number(kind, &node, value)),
                 )
                 .map(|_| Activation::Changed)
             }

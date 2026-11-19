@@ -1,6 +1,6 @@
 ---
 name: weaver-genui
-description: Show the user what you are doing in native desktop windows through the weaver-genui MCP server (genui_* tools). Use when a task runs for more than a few steps, when the user asks to see progress, a dashboard, a review, or a status window, when you need the user to approve something outside the terminal, or when they mention genui, weaver-genui, agent tiles or "a window". Covers document recipes, patching as you work, reading the user's clicks, and the rules the validator enforces.
+description: Show the user what you are doing in native desktop windows through the weaver-genui MCP server (genui_* tools), or teach them something with an interactive lesson window (a simulation, step-through or quiz they play with). Use when the user asks you to explain or teach a concept and seeing it would help, when a task runs for more than a few steps, when the user asks to see progress, a dashboard, a review, or a status window, when you need the user to approve something outside the terminal, or when they mention genui, weaver-genui, agent tiles or "a window". Covers document recipes, patching as you work, reading the user's clicks, and the rules the validator enforces.
 ---
 
 # weaver-genui windows
@@ -202,9 +202,45 @@ value is `{"index", "label", "value"}` (diagrams: `{"index", "label"}`):
 Answer with a patch (show details, swap a chart's series) after reading the
 event with `genui_get_events`.
 
+## Interactive lessons (teach by letting the user play)
+
+When the user wants to understand something (how a bounded channel blocks,
+what a parameter does to a curve, how an algorithm steps), open a **lesson**:
+a document with `"state"`. It runs in the window by itself: buttons change
+state, sliders write it, formulas recompute the view, timers animate it. You
+don't patch it while the user plays. Read the full guide under `lessons` in
+`genui_catalog` first; the essentials:
+
+- Lessons use the desktop components, not the tiles above: `page`, `row`,
+  `column`, `card` (with `title`), `header`, `label`, `value`, `status`,
+  `progress`, `chart` (`min`/`max` fix the y axis), `slider`, `stepper`,
+  `toggle`, `choice`, `tabs`, `button`, `icon`, `toast`.
+- `"state": {"amp": 1, "queue": []}` holds the values.
+- `"bind": {"title": "='Msg ' + first(queue)"}` computes a prop from state
+  (arithmetic, `c ? a : b`, `len push shift map filter range fixed`, ...).
+  Bind `visible` to show or hide a node, `emphasis` (`low|normal|high`) to
+  light one up.
+- `"bind": {"value": "=amp"}` on a slider/stepper/toggle/choice makes it
+  read and write `amp`.
+- A button changes state: `"actions": [{"on": "press", "action": {"kind":
+  "update", "if": "len(queue) < 1", "set": {"queue": "push(queue, n)", "n": "n + 1"},
+  "else": {"note": "'full'"}}]}`. Formulas in `set` all read the old state.
+- `"timers": [{"every": 100, "if": "playing", "set": {"t": "t + 1"}}]`.
+- Add `"motion": "expressive"` for bouncy, lively motion.
+
+A typo in a state name or formula is a tool error that names it. Lesson
+windows open 720 px wide. Keep a lesson to one idea and give the reader a
+one-line `label` that reacts to what they did (`"bind": {"content": "=note"}`).
+Two full examples are installed in
+`~/.local/share/weaver-genui/examples/lessons/` (`channel.wui.json`, a bounded
+channel, and `wave.wui.json`, sliders and a timer driving a chart).
+
 ## Events
 
 `{"kind": "emit", "node_id", "event", "value", "time"}` for actions;
+`{"kind": "command", "node_id", "command_id", "args", "state"}` when a lesson
+button runs `invoke_registered_command` (with the lesson's state, so you can
+see the user's answer);
 `{"kind": "closed"}` when the user closed the window (stop patching it);
 `{"kind": "error", ...}` when an interaction was rejected. Events are removed
 once read.

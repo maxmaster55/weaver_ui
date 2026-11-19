@@ -1,0 +1,35 @@
+{
+  "version": "1.0",
+  "document_id": "lesson-wave",
+  "revision": 1,
+  "motion": "expressive",
+  "state": { "amp": 1, "freq": 1, "phase": 0, "playing": false },
+  "timers": [ { "every": 100, "if": "playing", "set": { "phase": "(phase + 0.35) % tau" } } ],
+  "root": {
+    "id": "page", "type": "page", "props": { "gap": 14 },
+    "children": [
+      { "id": "title", "type": "header",
+        "props": { "title": "y = A · sin(f · x + φ)", "subtitle": "Drag the sliders and watch the wave change", "icon": "audio-waveform" } },
+      { "id": "body", "type": "row", "props": { "gap": 14, "grow": 1 },
+        "children": [
+          { "id": "plot", "type": "chart", "props": { "chart": "line", "title": "The wave", "grow": 2, "min": -2, "max": 2 },
+            "bind": { "series": "=map(range(64), i => amp * sin(freq * i / 6 + phase))",
+                      "title": "='y = ' + fixed(amp, 1) + ' · sin(' + fixed(freq, 1) + 'x + ' + fixed(phase, 1) + ')'" } },
+          { "id": "side", "type": "column", "props": { "gap": 12, "grow": 1 },
+            "children": [
+              { "id": "amp", "type": "slider", "props": { "label": "Amplitude A", "min": 0.2, "max": 2, "step": 0.1 },
+                "bind": { "value": "=amp" } },
+              { "id": "freq", "type": "slider", "props": { "label": "Frequency f", "min": 0.5, "max": 3, "step": 0.1 },
+                "bind": { "value": "=freq" } },
+              { "id": "peak", "type": "value", "props": { "label": "Peak to peak", "decimals": 1 },
+                "bind": { "value": "=2 * amp", "emphasis": "=amp > 1.5 ? 'high' : 'normal'" } },
+              { "id": "play", "type": "button", "props": { "label": "Play", "icon": "play", "variant": "primary" },
+                "bind": { "label": "=playing ? 'Pause' : 'Play'", "icon": "=playing ? 'pause' : 'play'" },
+                "actions": [{ "on": "press", "action": { "kind": "update", "set": { "playing": "!playing" } } }] }
+            ] }
+        ] },
+      { "id": "hint", "type": "label", "props": { "content": "" },
+        "bind": { "content": "=playing ? 'φ grows with time, so the wave travels to the left.' : (amp > 1.5 ? 'A big amplitude: the peaks are ' + fixed(2 * amp, 1) + ' apart.' : 'A stretches the wave up and down; f squeezes it sideways.')" } }
+    ]
+  }
+}

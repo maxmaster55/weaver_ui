@@ -84,7 +84,8 @@ fn custom_components_appear_in_schema_and_prompt() {
 #[test]
 fn prompt_is_short_and_marks_required_props() {
     let prompt = Catalog::standard().prompt();
-    assert!(prompt.len() < 4096, "prompt grew to {} bytes", prompt.len());
+    // About 3 KB of components plus 1 KB on interactive documents.
+    assert!(prompt.len() < 4608, "prompt grew to {} bytes", prompt.len());
     assert!(prompt
         .contains("- button (leaf): label*, icon, variant (primary|secondary|danger), confirm."));
     assert!(prompt.contains("Nest at most 6 levels and use at most 80 nodes."));

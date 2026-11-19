@@ -87,6 +87,21 @@ pub(crate) struct View {
     /// How far the node has been drawn (0 = nothing, 1 = finished): its
     /// outline is traced, then its content is revealed from the left.
     pub draw: f64,
+    /// A springy pulse after the node's content changed: 1 right after the
+    /// change, ringing down to 0. It swells the node and lights its edge.
+    pub pop: f64,
+    /// Animated emphasis: -1 = low (dimmed), 0 = normal, 1 = high (an
+    /// accent edge and glow).
+    pub emphasis: f64,
+}
+
+/// The emphasis of `node` as a number for [`View::emphasis`].
+pub(crate) fn emphasis_level(node: &Node) -> f64 {
+    match node.emphasis {
+        crate::Emphasis::Low => -1.0,
+        crate::Emphasis::Normal => 0.0,
+        crate::Emphasis::High => 1.0,
+    }
 }
 
 /// Renders documents to SVG strings.
@@ -121,14 +136,16 @@ impl SvgRenderer {
 
     /// Draw a document using only its literal props.
     pub fn render(&self, doc: &Document) -> String {
+        let doc = &*doc.resolved();
         let layout = doc.layout(self.width, self.height);
         let views = static_views(doc, &layout, |_, _| None, |_| Vec::new());
-        self.paint(doc, &views, None)
+        self.paint(doc, &views, None, &[])
     }
 
     /// Draw a document with a focus ring around the node `focused` (see
     /// [`Focus`](crate::Focus)).
     pub fn render_focused(&self, doc: &Document, focused: Option<&str>) -> String {
+        let doc = &*doc.resolved();
         let layout = doc.layout(self.width, self.height);
         let mut views = static_views(doc, &layout, |_, _| None, |_| Vec::new());
         if let Some(view) = focused.and_then(|id| views.get_mut(id)) {
@@ -138,12 +155,13 @@ impl SvgRenderer {
             rect: *rect,
             opacity: 1.0,
         });
-        self.paint(doc, &views, ring)
+        self.paint(doc, &views, ring, &[])
     }
 
     /// Draw a document, reading bound props from `signals` and chart
     /// history from their recorded samples.
     pub fn render_live<C>(&self, doc: &Document, signals: &Signals<C>, context: &C) -> String {
+        let doc = &*doc.resolved();
         let layout = doc.layout(self.width, self.height);
         let views = static_views(
             doc,
@@ -151,7 +169,7 @@ impl SvgRenderer {
             |node, prop| signals.read_bound(node, prop, context),
             |id| signals.history(id),
         );
-        self.paint(doc, &views, None)
+        self.paint(doc, &views, None, &[])
     }
 
     pub(crate) fn paint(
@@ -159,6 +177,7 @@ impl SvgRenderer {
         doc: &Document,
         views: &BTreeMap<String, View>,
         ring: Option<FocusRing>,
+        ghosts: &[(Node, View)],
     ) -> String {
         let t = &self.theme;
         let mut svg = format!(
@@ -173,6 +192,11 @@ impl SvgRenderer {
         }
         let mut order = 0usize;
         paint_node(doc, &doc.root, views, t, &mut svg, &mut order);
+        // Nodes that just left fade out where they were.
+        for (node, view) in ghosts {
+            let one = BTreeMap::from([(node.id.clone(), view.clone())]);
+            paint_node(doc, node, &one, t, &mut svg, &mut order);
+        }
         // Dialogs float over the page, in tree order.
         for dialog in doc.nodes().filter(|n| doc.kind_of(n) == Kind::Dialog) {
             paint_dialog(
@@ -226,6 +250,7 @@ pub(crate) fn static_views(
             rect: layout.get(&node.id).copied().unwrap_or_default(),
             appear: 1.0,
             draw: 1.0,
+            emphasis: emphasis_level(node),
             ..View::default()
         };
         match node.get(prop) {
@@ -820,7 +845,27 @@ fn paint_node(
     );
     let kind = doc.kind_of(node);
     let drawing = Drawing::at(view.draw);
-    let _ = write!(svg, r#"<g opacity="{appear:.3}">"#);
+    // Low emphasis recedes; a fresh change swells the node a little.
+    let dim = 1.0 - 0.38 * (-view.emphasis).clamp(0.0, 1.0);
+    let leaf_like = !matches!(
+        kind,
+        Kind::Page | Kind::Column | Kind::Row | Kind::List | Kind::ActionGroup | Kind::QuickActions
+    );
+    let swell = if leaf_like { view.pop * 0.05 } else { 0.0 };
+    if swell.abs() > 0.0005 {
+        let (cx, cy) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+        // Big boxes swell less, so a card and a chip move by similar pixels.
+        let k = 1.0 + swell * (60.0 / r.width.max(r.height).max(60.0)).sqrt();
+        let _ = write!(
+            svg,
+            r#"<g opacity="{:.3}" transform="translate({cx:.1} {cy:.1}) scale({k:.4}) translate({:.1} {:.1})">"#,
+            appear * dim,
+            -cx,
+            -cy
+        );
+    } else {
+        let _ = write!(svg, r#"<g opacity="{:.3}">"#, appear * dim);
+    }
     let prefix = draw_prefix(doc);
     let id = clip_id(doc, node);
     if let Some(d) = drawing {
@@ -841,18 +886,23 @@ fn paint_node(
         Kind::Panel => {
             shape::raised(svg, t, r, t.radius, &t.surface, 1.0);
             if !s("title").is_empty() {
-                // Panels with a title reserve their first 28px via padding
-                // in the document; draw it in the top padding area.
+                // The layout keeps the top of a titled panel for its title.
+                let title = fit_face(
+                    s("title"),
+                    (r.width - 32.0).max(0.0),
+                    &t.faces.display,
+                    16.0,
+                );
                 text_in(
                     svg,
-                    &t.faces.label,
+                    &t.faces.display,
                     "start",
                     r.x + 16.0,
-                    r.y + 22.0,
-                    12.0,
+                    r.y + 28.0,
+                    16.0,
                     700,
-                    &t.muted,
-                    &t.caps(s("title")),
+                    &t.heading,
+                    &title,
                 );
             }
         }
@@ -1024,10 +1074,14 @@ fn paint_node(
             );
         }
         Kind::Icon => {
-            let color = if s("color").is_empty() {
-                t.accent.as_str()
-            } else {
-                s("color")
+            let color = match s("color") {
+                "" | "accent" => t.accent.as_str(),
+                "muted" => t.muted.as_str(),
+                "text" => t.text.as_str(),
+                tone @ ("good" | "ok" | "warn" | "warning" | "bad" | "error" | "danger") => {
+                    tone_color(t, tone)
+                }
+                other => other,
             };
             icon(
                 svg,
@@ -1119,10 +1173,17 @@ fn paint_node(
             let chart = if s("chart") == "donut" {
                 base
             } else {
-                base.series(name, values)
+                let chart = base
+                    .series(name, values)
                     .labels(labels)
                     .smooth(t.corners == Corners::Round)
-                    .legend(false)
+                    .legend(false);
+                // A fixed y range (`min`/`max`) lets the reader see the data
+                // grow and shrink instead of the axis following it.
+                match (node.num_prop("min"), node.num_prop("max")) {
+                    (Some(lo), Some(hi)) if hi > lo => chart.y_range(lo, hi),
+                    _ => chart,
+                }
             };
             let chart = chart.size((r.width - 8.0).max(1.0), (r.height - top - 4.0).max(1.0));
             embed(svg, chart.to_svg_with(&t.chart), r.x + 4.0, r.y + top);
@@ -1289,7 +1350,36 @@ fn paint_node(
                 &format!(r#"fill="{knob}""#),
             );
         }
-        Kind::Slider | Kind::Stepper => {
+        Kind::Stepper => {
+            // Label on the left, then [-] value [+] around the middle, where
+            // a press steps down or up.
+            let mid = r.y + r.height / 2.0;
+            text(svg, r.x, mid + 5.0, 13.0, 500, &t.text, s("label"));
+            let c = r.x + r.width / 2.0;
+            let value = shown_number(node, view);
+            for (x, glyph) in [(c - 22.0, "−"), (c + 38.0, "+")] {
+                shape::fill(
+                    svg,
+                    t,
+                    Rect::new(x - 14.0, mid - 14.0, 28.0, 28.0),
+                    14.0,
+                    &t.surface_alt,
+                );
+                text_mid(svg, x, mid + 6.0, 17.0, 600, &t.text, glyph);
+            }
+            text_in(
+                svg,
+                &t.faces.number,
+                "middle",
+                c + 8.0,
+                mid + 5.0,
+                15.0,
+                700,
+                &t.text,
+                &value,
+            );
+        }
+        Kind::Slider => {
             let f = fraction(node, view);
             text(svg, r.x, r.y + 14.0, 13.0, 500, &t.text, s("label"));
             text_in(
@@ -1427,6 +1517,23 @@ fn paint_node(
     }
     if let Some(d) = drawing {
         d.close(svg, &prefix, &id, outline_radius(kind, r, t), r, t);
+    }
+    // High emphasis lights the edge in the accent colour; a change flashes it.
+    if let Some(radius) = outline_radius(kind, r, t).filter(|_| leaf_like) {
+        let glow = view
+            .emphasis
+            .clamp(0.0, 1.0)
+            .max(view.pop.clamp(0.0, 1.0) * 0.8);
+        if glow > 0.01 {
+            let head = shape::Outline::of(t, r, radius).head;
+            let _ = write!(
+                svg,
+                r#"<{head} fill="none" stroke="{a}" stroke-width="6" opacity="{:.3}"/><{head} fill="none" stroke="{a}" stroke-width="1.5" opacity="{:.3}"/>"#,
+                glow * 0.18,
+                glow,
+                a = t.accent,
+            );
+        }
     }
     svg.push_str("</g>");
     for child in &node.children {

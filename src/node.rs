@@ -99,7 +99,9 @@ impl Node {
     }
 
     /// Bind a prop to a reactive source: the renderer reads `prop` from the
-    /// source `source_id` instead of the literal props.
+    /// source `source_id` instead of the literal props. A source that starts
+    /// with `=` is a formula over the document's state instead (see
+    /// [`logic`](crate::logic)): `.bind("title", "='Count: ' + count")`.
     pub fn bind(mut self, prop: impl Into<String>, source_id: impl Into<String>) -> Self {
         self.bind
             .get_or_insert_with(Json::object)
@@ -107,11 +109,12 @@ impl Node {
         self
     }
 
-    /// Run `action` when the node is pressed.
-    pub fn on_press(mut self, action: crate::Action) -> Self {
+    /// Run `action` when the node is pressed: an [`Action`](crate::Action),
+    /// or a [`Rule`](crate::Rule) that changes the document's state.
+    pub fn on_press(mut self, action: impl Into<crate::Action>) -> Self {
         let item = Json::object()
             .with("on", "press")
-            .with("action", action.to_json());
+            .with("action", action.into().to_json());
         match self.actions.get_or_insert_with(|| Json::Arr(Vec::new())) {
             Json::Arr(items) => items.push(item),
             other => *other = Json::Arr(vec![item]),

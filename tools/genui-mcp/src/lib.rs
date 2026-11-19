@@ -6,6 +6,7 @@
 //! Windows outlive the MCP session that opened them, so any agent can list
 //! and reattach to them.
 
+pub mod lesson;
 pub mod model;
 pub mod render;
 pub mod svg;
@@ -116,8 +117,15 @@ pub fn prepare_document(document: &Value, window_id: &str) -> Result<String, Str
         }
     }
     obj.entry("version").or_insert(json!("1.0"));
-    // Older agents name the profile; tiles are the only one here.
-    if obj.get("profile").is_some_and(|p| p == "desktop") {
+    // Older agents name the profile; tiles are the default here. A lesson
+    // is any document with state.
+    if obj.get("profile").is_some_and(|p| p == "lesson") {
+        obj.entry("state").or_insert(json!({}));
+    }
+    if obj
+        .get("profile")
+        .is_some_and(|p| p == "desktop" || p == "lesson")
+    {
         obj.remove("profile");
     }
     obj.entry("revision").or_insert(json!(1));
@@ -127,9 +135,30 @@ pub fn prepare_document(document: &Value, window_id: &str) -> Result<String, Str
     Ok(text)
 }
 
-/// Parses and validates document text.
+/// Whether document text is an interactive lesson: it has `state` (or
+/// `timers`). Lessons use the desktop components (sliders, charts, cards,
+/// formulas and update actions) and the built-in animated renderer;
+/// everything else is agent tiles.
+pub fn is_lesson(text: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.as_object().cloned())
+        .is_some_and(|o| o.contains_key("state") || o.contains_key("timers"))
+}
+
+/// Parses and validates document text: agent tiles, or a lesson.
 pub fn check_document(text: &str) -> Result<Document, String> {
-    Document::from_json_with(text, Catalog::tiles()).map_err(|e| format!("invalid document: {e}"))
+    let catalog = if is_lesson(text) {
+        Catalog::desktop()
+    } else {
+        Catalog::tiles()
+    };
+    let doc =
+        Document::from_json_with(text, catalog).map_err(|e| format!("invalid document: {e}"))?;
+    match doc.logic_errors().first() {
+        Some(e) => Err(format!("invalid document: formula {e}")),
+        None => Ok(doc),
+    }
 }
 
 /// weaver-genui JSON to serde JSON.
@@ -220,6 +249,27 @@ mod tests {
             .unwrap_err()
             .contains("confirm"));
         assert!(prepare_document(&json!([1]), "w1").is_err());
+    }
+
+    #[test]
+    fn lessons_use_the_desktop_components_and_run_their_rules() {
+        let doc = json!({ "state": { "n": 0 }, "root": { "id": "page", "type": "page", "children": [
+            { "id": "v", "type": "value", "props": { "label": "N" }, "bind": { "value": "=n" } },
+            { "id": "add", "type": "button", "props": { "label": "Add" },
+              "actions": [{ "on": "press", "action": { "kind": "update", "set": { "n": "n + 1" } } }] } ] } });
+        let text = prepare_document(&doc, "l").unwrap();
+        assert!(is_lesson(&text));
+        let mut m = model::Model::new("l".into(), "l".into());
+        m.load(&text).unwrap();
+        assert!(m.lesson);
+        m.doc.as_mut().unwrap().press("add").unwrap();
+        assert_eq!(m.doc.as_ref().unwrap().state("n"), Some(&Json::Num(1.0)));
+        let typo = json!({ "state": { "n": 0 }, "root": { "id": "v", "type": "value", "props": { "label": "N" }, "bind": { "value": "=m" } } });
+        assert!(prepare_document(&typo, "l").unwrap_err().contains("\"m\""));
+        let failing = json!({ "state": { "n": 0 }, "root": { "id": "v", "type": "value", "props": { "label": "N" }, "bind": { "value": "=1 / n" } } });
+        assert!(prepare_document(&failing, "l")
+            .unwrap_err()
+            .contains("division"));
     }
 
     #[test]
