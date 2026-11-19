@@ -91,3 +91,11 @@ fn prompt_is_short_and_marks_required_props() {
     assert!(prompt.contains("Nest at most 6 levels and use at most 80 nodes."));
     assert!(!prompt.contains("watch_"));
 }
+
+#[test]
+fn the_agent_tile_example_validates_against_the_tiles_catalog() {
+    // scripts/check-schema.py skips it: the exported schema describes the
+    // standard catalog, not agent tiles.
+    let text = include_str!("../examples/agent-tile.wui.json");
+    weaver_genui::Document::from_json_with(text, weaver_genui::Catalog::tiles()).unwrap();
+}
