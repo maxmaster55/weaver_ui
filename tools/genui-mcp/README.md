@@ -24,6 +24,7 @@ NixOS:
 ```sh
 ./install.sh            # libraries, Rust, fonts, build, register with agents, skill
 ./install.sh --help     # options: --style, --no-deps, --no-fonts, --no-agents, --uninstall
+./update.sh             # later: pull the latest version and reinstall, keeping your style
 ```
 
 It installs into `~/.local/share/weaver-genui/` and registers
@@ -84,6 +85,16 @@ actions from weaver-genui's [logic](../../README.md#interactive-lessons),
 and the window runs it by itself: clicks press, sliders drag, Tab and the
 arrows work, and timers tick. It is drawn by the library's own animated
 renderer (the same frames as the README GIFs) and rasterised with resvg.
+
+Agents learn when to teach from the server itself. The tool descriptions
+split windows into *show your work* and *teach*; `genui_catalog` adds
+`lesson_design` (which requests call for a lesson, and how to build an
+explorer, simulation, step-through, quiz or comparison), `lesson_examples`
+(a complete document for each) and `lessons` (components and formulas). A
+document that uses lesson components without `state` is rejected with that
+fix, and `genui_open_window` answers with `hints` when a lesson validates but
+would not teach well (a control bound to nothing, a button without an action,
+a chart that rescales, nothing explaining what just happened).
 
 <p align="center"><img src="assets/lesson-window.gif" width="560" alt="A lesson window teaching bounded channels: Send fills the buffer, a second Send suspends the sender, Receive frees it, then the capacity goes up to 2"></p>
 

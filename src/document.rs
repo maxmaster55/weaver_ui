@@ -58,10 +58,10 @@ pub struct Document {
 /// honours reduced-motion settings regardless.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Motion {
-    /// The renderer's normal motion. The default.
-    #[default]
+    /// Tighter springs with little overshoot, for busy screens.
     Standard,
-    /// Livelier motion, for celebratory or attention-worthy content.
+    /// Lively springs that bounce into place. The default.
+    #[default]
     Expressive,
     /// Minimal motion, for content that updates often or sits in
     /// peripheral view.
@@ -96,7 +96,7 @@ impl Document {
             document_id: document_id.into(),
             revision: 1,
             root,
-            motion: Motion::Standard,
+            motion: Motion::default(),
             state: Json::object(),
             timers: Vec::new(),
             clocks: Vec::new(),
@@ -152,7 +152,7 @@ impl Document {
             ("document_id".into(), Json::Str(self.document_id.clone())),
             ("revision".into(), Json::Num(self.revision as f64)),
         ];
-        if self.motion != Motion::Standard {
+        if self.motion != Motion::default() {
             fields.push(("motion".into(), Json::Str(self.motion.as_str().into())));
         }
         if !self.state.as_obj().is_some_and(<[_]>::is_empty) {
@@ -311,7 +311,7 @@ pub fn parse_document(json: &str) -> Result<Document> {
         .and_then(Json::as_i64)
         .ok_or(Error::Missing("revision"))?;
     let motion = match value.get("motion") {
-        None | Some(Json::Null) => Motion::Standard,
+        None | Some(Json::Null) => Motion::default(),
         Some(m) => m.as_str().and_then(Motion::parse).ok_or_else(|| {
             Error::Json("\"motion\" must be \"standard\", \"expressive\" or \"calm\"".into())
         })?,

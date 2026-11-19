@@ -1882,9 +1882,10 @@ mod tests {
 
     const DT: f64 = 1.0 / 120.0;
 
+    /// A document that asks for standard motion, so timings are exact.
     fn doc(children: &str) -> Document {
         parse_document(&format!(
-            r#"{{"version":"1.0","document_id":"d","revision":1,
+            r#"{{"version":"1.0","document_id":"d","revision":1,"motion":"standard",
             "root":{{"id":"page","type":"watch_page","props":{{}},"children":[{children}]}}}}"#
         ))
         .unwrap()
@@ -1983,8 +1984,14 @@ mod tests {
     }
 
     #[test]
-    fn default_scheme_is_standard_and_expressive_is_opt_in() {
+    fn documents_pick_the_scheme_and_default_to_expressive() {
         let mut motion = TileMotion::default();
+        // A document that names no motion is expressive.
+        let plain = parse_document(
+            r#"{"version":"1.0","document_id":"d","revision":1,"root":{"id":"p","type":"watch_page"}}"#,
+        )
+        .unwrap();
+        assert_eq!(plain.motion, Motion::Expressive);
         assert_eq!(motion.scheme(), MotionScheme::standard());
         motion.update(&doc(&text("a")), 0.0);
         assert_eq!(motion.scheme(), MotionScheme::standard());

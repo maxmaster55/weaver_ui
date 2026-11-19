@@ -10,7 +10,8 @@
 # Codex, opencode, Antigravity) and installs the agent skill.
 #
 # Options:
-#   --style rune|pixel|system  window look (default rune, after anomalyco/rune;
+#   --style rune|pixel|system  window look (default: the one you picked before,
+#                          else rune, after anomalyco/rune;
 #                          pixel is pixel art; system follows Noctalia)
 #   --no-deps              skip system packages
 #   --no-fonts             skip the fonts (Inter, Geist Mono, pixel fonts)
@@ -24,7 +25,7 @@ repo="$(cd "$(dirname "$0")" && pwd)"
 prefix="${XDG_DATA_HOME:-$HOME/.local/share}/weaver-genui"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/weaver-genui"
 fonts_dir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/weaver-genui"
-style=rune deps=1 fonts=1 agents=1 uninstall=0
+style= deps=1 fonts=1 agents=1 uninstall=0
 min_rust="1.85"
 
 while [ $# -gt 0 ]; do
@@ -39,6 +40,9 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# Keep the look picked earlier unless --style says otherwise.
+[ -n "$style" ] || style="$(head -n1 "$config/style" 2>/dev/null || true)"
+[ -n "$style" ] || style=rune
 case "$style" in pixel|rune|system) ;; *) echo "--style must be pixel, rune or system" >&2; exit 2 ;; esac
 
 say() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
