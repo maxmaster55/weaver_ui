@@ -6,6 +6,7 @@
 //! Windows outlive the MCP session that opened them, so any agent can list
 //! and reattach to them.
 
+pub mod client;
 pub mod lesson;
 pub mod model;
 pub mod render;

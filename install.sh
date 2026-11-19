@@ -121,7 +121,7 @@ else
   cargo build --release --locked
 fi
 mkdir -p "$prefix"
-install -m 755 target/release/weaver-genui-mcp target/release/weaver-genui-view mcp.sh "$prefix/"
+install -m 755 target/release/weaver-genui-mcp target/release/weaver-genui target/release/weaver-genui-view mcp.sh "$prefix/"
 cp -r examples "$prefix/"
 cp -r "$repo/examples/lessons" "$prefix/examples/"
 

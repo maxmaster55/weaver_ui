@@ -6,6 +6,7 @@
 use crate::{check_document, to_value};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 use weaver_genui::motion::TileMotion;
@@ -26,7 +27,11 @@ pub struct Model {
     pub watch: crate::watch::Watch,
     /// Also keeps the nodes it draws, exiting ones included.
     pub motion: TileMotion,
+    /// Events not yet read with the `events` request (pull).
     pub events: VecDeque<Value>,
+    /// Connections that asked for every event as it happens (push). Each
+    /// gets its own copy; reading the pull queue does not affect them.
+    subscribers: Vec<SyncSender<Value>>,
     /// The window is gone (closed by the user or by an agent).
     pub closed: bool,
     /// An agent asked the window to close.
@@ -51,6 +56,7 @@ impl Model {
             watch: Default::default(),
             motion: TileMotion::default(),
             events: VecDeque::new(),
+            subscribers: Vec::new(),
             closed: false,
             close_requested: false,
             repaint: None,
@@ -220,10 +226,33 @@ impl Model {
         if let Some(obj) = event.as_object_mut() {
             obj.insert("time".into(), json!((self.now() * 1000.0).round() / 1000.0));
         }
+        // A subscriber that stopped reading, or hung up, is dropped rather
+        // than left to grow a backlog.
+        self.subscribers.retain(|tx| match tx.try_send(event.clone()) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => false,
+        });
+        // Nothing follows `closed`: hang up so every stream ends.
+        if event["kind"] == "closed" {
+            self.subscribers.clear();
+        }
         self.events.push_back(event);
         while self.events.len() > MAX_EVENTS {
             self.events.pop_front();
         }
+    }
+
+    /// Starts delivering every later event to the returned receiver. The
+    /// stream ends (the sender is dropped) after the `closed` event, or if
+    /// the receiver falls more than `MAX_EVENTS` behind.
+    pub fn subscribe(&mut self) -> Receiver<Value> {
+        let (tx, rx) = sync_channel(MAX_EVENTS);
+        if self.closed {
+            let _ = tx.try_send(json!({ "kind": "closed" }));
+        } else {
+            self.subscribers.push(tx);
+        }
+        rx
     }
 }
 
@@ -232,4 +261,45 @@ pub fn emit(shared: &Shared, event: Value) {
     let (lock, cvar) = &**shared;
     lock.lock().unwrap().push_event(event);
     cvar.notify_all();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subscribers_each_get_every_event_without_draining_the_queue() {
+        let mut m = Model::new("w".into(), "w".into());
+        let (a, b) = (m.subscribe(), m.subscribe());
+        m.push_event(json!({ "kind": "emit", "event": "go" }));
+        assert_eq!(a.try_recv().unwrap()["event"], "go");
+        assert_eq!(b.try_recv().unwrap()["event"], "go");
+        assert_eq!(m.events.len(), 1, "the pull queue keeps its copy");
+    }
+
+    #[test]
+    fn closed_ends_every_stream() {
+        let mut m = Model::new("w".into(), "w".into());
+        let rx = m.subscribe();
+        m.push_event(json!({ "kind": "closed" }));
+        assert_eq!(rx.recv().unwrap()["kind"], "closed");
+        assert!(rx.recv().is_err(), "sender dropped after closed");
+        // Subscribing to a closed window gets `closed` at once, then ends.
+        m.closed = true;
+        let late = m.subscribe();
+        assert_eq!(late.recv().unwrap()["kind"], "closed");
+        assert!(late.recv().is_err());
+    }
+
+    #[test]
+    fn a_subscriber_that_hangs_up_or_falls_behind_is_dropped() {
+        let mut m = Model::new("w".into(), "w".into());
+        drop(m.subscribe());
+        let slow = m.subscribe();
+        for i in 0..=MAX_EVENTS {
+            m.push_event(json!({ "kind": "emit", "n": i }));
+        }
+        assert!(m.subscribers.is_empty());
+        assert_eq!(slow.iter().count(), MAX_EVENTS, "it keeps what it had");
+    }
 }

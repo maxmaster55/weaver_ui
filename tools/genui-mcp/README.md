@@ -6,7 +6,9 @@ with patches, and read back what the user clicked.
 - `weaver-genui-mcp`: MCP server (stdio). Tools: `genui_catalog`,
   `genui_open_window`, `genui_patch_window`, `genui_set_document`,
   `genui_get_events`, `genui_list_windows`, `genui_close_window`.
-- `weaver-genui-view`: one window per process, started by the server. Motion
+- `weaver-genui`: command line client for scripts and other programs (see
+  [Without MCP](#without-mcp)).
+- `weaver-genui-view`: one window per process, started by the server or the CLI. Motion
   comes from `weaver_genui::motion::TileMotion`; egui is only the canvas.
 
 Windows listen on `$XDG_RUNTIME_DIR/weaver-genui/<id>.sock` (one JSON request
@@ -68,6 +70,33 @@ your approval. `examples/*.json` are the documents.
 
 `skill/weaver-genui/SKILL.md` teaches agents when and how to use the windows.
 Install it with `ln -s "$PWD/skill/weaver-genui" ~/.claude/skills/`.
+
+## Without MCP
+
+MCP is only one client. Every window is a process on a Unix socket, and
+`weaver-genui` (installed next to the server) speaks the same protocol from a
+shell; Rust programs can use `genui_mcp::client` directly.
+
+```sh
+weaver-genui open counter --title Counter @counter.json
+weaver-genui patch counter '{"op":"set_property","node_id":"count","path":"/props/value","value":3}'
+weaver-genui list
+weaver-genui close counter
+```
+
+Events are pushed, not polled. `subscribe` prints each event as a JSON line
+the moment it happens and exits when the window closes; with a command after
+`--` it runs that command per event instead (event JSON on stdin,
+`WEAVER_EVENT`, `WEAVER_NODE` and `WEAVER_KIND` in the environment):
+
+```sh
+weaver-genui subscribe counter                      # stream as JSON lines
+weaver-genui subscribe counter --event reset -- ./reset.sh
+```
+
+Each subscriber gets every event; subscribing does not take events from the
+queue that `events` / `genui_get_events` reads. On the socket this is
+`{"op":"subscribe"}`, answered with `{"ok":true}` and then one event per line.
 
 ## Window behaviour
 

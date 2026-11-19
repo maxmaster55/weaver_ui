@@ -3,14 +3,10 @@
 //! the user clicked. Each window is a `weaver-genui-view` process started
 //! next to this binary; windows outlive the MCP session.
 
-use genui_mcp::{
-    ensure_socket_dir, prepare_document, request, socket_dir, socket_path, valid_window_id,
-};
+use genui_mcp::{client, prepare_document, valid_window_id};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use weaver_genui::tiles::catalog_json;
 
 const PROTOCOL: &str = "2025-06-18";
@@ -200,85 +196,11 @@ fn window_arg(args: &Value) -> Result<String, String> {
     Ok(id.to_string())
 }
 
-fn slug(title: &str) -> String {
-    let mut out = String::new();
-    for c in title.chars().flat_map(char::to_lowercase) {
-        if c.is_ascii_alphanumeric() {
-            out.push(c);
-        } else if !out.ends_with('-') && !out.is_empty() {
-            out.push('-');
-        }
-        if out.len() >= 32 {
-            break;
-        }
+fn size_arg(args: &Value) -> client::Size {
+    client::Size {
+        width: args.get("width").and_then(Value::as_f64),
+        height: args.get("height").and_then(Value::as_f64),
     }
-    let out = out.trim_end_matches('-').to_string();
-    if out.is_empty() {
-        "window".into()
-    } else {
-        out
-    }
-}
-
-fn is_open(id: &str) -> bool {
-    request(id, &json!({ "op": "info" }), Duration::from_secs(2)).is_ok()
-}
-
-fn spawn_view(id: &str, title: &str, args: &Value) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let view = exe.with_file_name("weaver-genui-view");
-    let dir = ensure_socket_dir().map_err(|e| e.to_string())?;
-    let log = std::fs::File::create(dir.join(format!("{id}.log"))).map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(&view);
-    cmd.args(["--id", id, "--title", title])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(log)
-        .process_group(0);
-    let lesson = match args.get("document") {
-        Some(Value::String(text)) => genui_mcp::is_lesson(text),
-        Some(doc) => genui_mcp::is_lesson(&doc.to_string()),
-        None => false,
-    };
-    match args.get("width").and_then(Value::as_f64) {
-        Some(w) => {
-            cmd.args(["--width", &w.clamp(200.0, 2400.0).to_string()]);
-        }
-        // Lessons lay out side by side; give them room.
-        None if lesson => {
-            cmd.args(["--width", "720"]);
-        }
-        None => {}
-    }
-    if let Some(h) = args.get("height").and_then(Value::as_f64) {
-        cmd.args(["--height", &h.clamp(120.0, 1600.0).to_string()]);
-    }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("cannot start {}: {e}", view.display()))?;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if is_open(id) {
-            // Reap the window when it exits, so no zombie is left behind.
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            return Ok(());
-        }
-        if let Ok(Some(status)) = child.try_wait() {
-            let log = std::fs::read_to_string(dir.join(format!("{id}.log"))).unwrap_or_default();
-            return Err(format!("the window exited ({status}). {}", log.trim()));
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    // Do not leave a window to appear after the call has failed.
-    let _ = child.kill();
-    let _ = child.wait();
-    let log = std::fs::read_to_string(dir.join(format!("{id}.log"))).unwrap_or_default();
-    Err(format!(
-        "the window did not start within 10 s. {}",
-        log.trim()
-    ))
 }
 
 fn open_window(args: &Value) -> ToolResult {
@@ -287,64 +209,12 @@ fn open_window(args: &Value) -> ToolResult {
     let id = match args.get("window_id").and_then(Value::as_str) {
         Some(id) if valid_window_id(id) => id.to_string(),
         Some(id) => return Err(format!("invalid window_id `{id}`")),
-        None => {
-            let base = slug(title);
-            let mut id = base.clone();
-            let mut n = 2;
-            while is_open(&id) {
-                id = format!("{base}-{n}");
-                n += 1;
-            }
-            id
-        }
+        None => client::free_id(title),
     };
-    if is_open(&id) {
-        return Err(format!(
-            "window `{id}` is already open: patch it, or use genui_set_document"
-        ));
-    }
-    // Validate before opening anything.
-    let text = prepare_document(document, &id)?;
-    let hints = lesson_hints(&text);
-    spawn_view(&id, title, args)?;
-    match request(
-        &id,
-        &json!({ "op": "load", "document": text }),
-        Duration::from_secs(5),
-    ) {
-        Ok(reply) => {
-            // The socket is created before the native window. Wait for eframe
-            // to initialize, so a missing display cannot look like success.
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while Instant::now() < deadline {
-                match request(&id, &json!({ "op": "info" }), Duration::from_secs(1)) {
-                    Ok(info) if info["ready"] == true => {
-                        return Ok(with_hints(
-                            json!({ "window_id": id, "revision": reply["revision"] }),
-                            hints,
-                        ))
-                    }
-                    Ok(_) => std::thread::sleep(Duration::from_millis(50)),
-                    Err(_) => break,
-                }
-            }
-            let _ = request(&id, &json!({ "op": "close" }), Duration::from_secs(1));
-            let log = std::fs::read_to_string(
-                ensure_socket_dir()
-                    .map_err(|e| e.to_string())?
-                    .join(format!("{id}.log")),
-            )
-            .unwrap_or_default();
-            Err(format!(
-                "native window failed to initialize: {}",
-                log.trim()
-            ))
-        }
-        Err(e) => {
-            let _ = request(&id, &json!({ "op": "close" }), Duration::from_secs(2));
-            Err(e)
-        }
-    }
+    // Validate first, so a bad document never opens a window.
+    let hints = lesson_hints(&prepare_document(document, &id)?);
+    let revision = client::open(&id, title, document, size_arg(args))?;
+    Ok(with_hints(json!({ "window_id": id, "revision": revision }), hints))
 }
 
 fn call(name: &str, args: &Value) -> ToolResult {
@@ -359,34 +229,22 @@ fn call(name: &str, args: &Value) -> ToolResult {
         "genui_open_window" => open_window(args),
         "genui_patch_window" => {
             let id = window_arg(args)?;
-            let mut req = json!({ "op": "patch", "operations": args.get("operations").cloned().unwrap_or(Value::Null) });
-            if let Some(base) = args.get("base_revision") {
-                req["base_revision"] = base.clone();
-            }
-            let reply = request(&id, &req, Duration::from_secs(5))?;
-            Ok(json!({ "window_id": id, "revision": reply["revision"] }))
+            let ops = args.get("operations").cloned().unwrap_or(Value::Null);
+            let revision = client::patch(&id, &ops, args.get("base_revision"))?;
+            Ok(json!({ "window_id": id, "revision": revision }))
         }
         "genui_watch" => {
             let id = window_arg(args)?;
-            let req = json!({ "op": "watch", "sources": args.get("sources").cloned().unwrap_or(Value::Null) });
-            let reply = request(&id, &req, Duration::from_secs(5))?;
-            Ok(json!({ "window_id": id, "sources": reply["sources"] }))
+            let sources = args.get("sources").cloned().unwrap_or(Value::Null);
+            let n = client::watch(&id, &sources)?;
+            Ok(json!({ "window_id": id, "sources": n }))
         }
         "genui_set_document" => {
             let id = window_arg(args)?;
-            let text = prepare_document(
-                args.get("document").ok_or("missing argument `document`")?,
-                &id,
-            )?;
-            let reply = request(
-                &id,
-                &json!({ "op": "load", "document": text }),
-                Duration::from_secs(5),
-            )?;
-            Ok(with_hints(
-                json!({ "window_id": id, "revision": reply["revision"] }),
-                lesson_hints(&text),
-            ))
+            let document = args.get("document").ok_or("missing argument `document`")?;
+            let hints = lesson_hints(&prepare_document(document, &id)?);
+            let revision = client::set_document(&id, document)?;
+            Ok(with_hints(json!({ "window_id": id, "revision": revision }), hints))
         }
         "genui_get_events" => {
             let id = window_arg(args)?;
@@ -394,41 +252,14 @@ fn call(name: &str, args: &Value) -> ToolResult {
                 .get("wait_seconds")
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0)
-                .clamp(0.0, 120.0);
-            let ms = (wait * 1000.0) as u64;
-            let reply = request(
-                &id,
-                &json!({ "op": "events", "wait_ms": ms }),
-                Duration::from_millis(ms + 5000),
-            )?;
-            Ok(json!({ "window_id": id, "events": reply["events"], "closed": reply["closed"] }))
+                .clamp(0.0, client::MAX_WAIT.as_secs_f64());
+            let (events, closed) = client::events(&id, Duration::from_secs_f64(wait))?;
+            Ok(json!({ "window_id": id, "events": events, "closed": closed }))
         }
-        "genui_list_windows" => {
-            let mut windows = Vec::new();
-            if let Ok(entries) = std::fs::read_dir(socket_dir()) {
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    let Some(id) = name.strip_suffix(".sock") else {
-                        continue;
-                    };
-                    match request(id, &json!({ "op": "info" }), Duration::from_secs(2)) {
-                        Ok(info) => windows.push(json!({
-                            "window_id": id,
-                            "title": info["title"],
-                            "revision": info["revision"],
-                            "pending_events": info["pending_events"],
-                        })),
-                        Err(_) => {
-                            let _ = std::fs::remove_file(socket_path(id));
-                        }
-                    }
-                }
-            }
-            Ok(json!({ "windows": windows }))
-        }
+        "genui_list_windows" => Ok(json!({ "windows": client::list() })),
         "genui_close_window" => {
             let id = window_arg(args)?;
-            request(&id, &json!({ "op": "close" }), Duration::from_secs(5))?;
+            client::close(&id)?;
             Ok(json!({ "window_id": id, "closed": true }))
         }
         _ => Err(format!("unknown tool `{name}`")),

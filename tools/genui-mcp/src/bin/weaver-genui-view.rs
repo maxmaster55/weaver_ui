@@ -4,6 +4,9 @@
 //! - `{"op":"load","document":"<json text>"}` -> `{"ok":true,"revision":n}`
 //! - `{"op":"patch","operations":[..],"base_revision":n?}` -> `{"ok":true,"revision":n}`
 //! - `{"op":"events","wait_ms":n?}` -> `{"ok":true,"events":[..],"closed":bool}`
+//! - `{"op":"subscribe"}` -> `{"ok":true}`, then one event per line as it
+//!   happens, until the window closes (the last line is `{"kind":"closed"}`)
+//!   or the client hangs up. Independent of the `events` queue.
 //! - `{"op":"info"}` -> `{"ok":true,"title":..,"revision":..,"pid":..}`
 //! - `{"op":"watch","sources":{id: {file, regex, every_ms?, scale?, history?} | null}}` -> `{"ok":true,"sources":n}`
 //! - `{"op":"close"}` -> `{"ok":true}`
@@ -164,6 +167,10 @@ fn serve(shared: Shared, stream: UnixStream) {
             return;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(req) if req["op"] == "subscribe" => {
+                stream_events(&shared, reader.into_inner(), writer);
+                return;
+            }
             Ok(req) => handle(&shared, &req),
             Err(e) => json!({ "ok": false, "error": format!("bad request: {e}") }),
         };
@@ -171,6 +178,38 @@ fn serve(shared: Shared, stream: UnixStream) {
         out.push('\n');
         if writer.write_all(out.as_bytes()).is_err() {
             return;
+        }
+    }
+}
+
+/// How often an idle subscription checks that its client is still there.
+const SUBSCRIBER_CHECK: Duration = Duration::from_secs(5);
+
+/// Serves a `subscribe` request: writes each event as a line as it happens.
+/// The connection is used for nothing else afterwards.
+fn stream_events(shared: &Shared, mut probe: UnixStream, mut writer: UnixStream) {
+    let events = shared.0.lock().unwrap().subscribe();
+    if writer.write_all(b"{\"ok\":true}\n").is_err() {
+        return;
+    }
+    // The client sends nothing more, so a read that returns 0 means it hung up.
+    let _ = probe.set_read_timeout(Some(Duration::from_millis(1)));
+    loop {
+        match events.recv_timeout(SUBSCRIBER_CHECK) {
+            Ok(event) => {
+                let mut line = event.to_string();
+                line.push('\n');
+                if writer.write_all(line.as_bytes()).is_err() {
+                    return;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if matches!(probe.read(&mut [0u8; 64]), Ok(0)) {
+                    return;
+                }
+            }
+            // The window closed (after sending `closed`) or dropped us.
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
         }
     }
 }

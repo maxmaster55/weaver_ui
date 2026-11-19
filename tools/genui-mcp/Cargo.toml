@@ -14,6 +14,10 @@ name = "weaver-genui-mcp"
 path = "src/bin/weaver-genui-mcp.rs"
 
 [[bin]]
+name = "weaver-genui"
+path = "src/bin/weaver-genui.rs"
+
+[[bin]]
 name = "weaver-genui-view"
 path = "src/bin/weaver-genui-view.rs"
 
